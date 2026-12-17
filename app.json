@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "Homeschool Paramedic",
+    "slug": "paramedic-student-homeschool",
+    "scheme": "pshomeschool",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0d0f12",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0d0f12"
+    },
+    "ios": {
+      "bundleIdentifier": "com.paramedicstudenthomeschool.app",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.paramedicstudenthomeschool.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0d0f12",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-web-browser"
+    ],
+    "extra": {
+      "supportEmail": "support@homeschoolparamedic.com",
+      "privacyUrl": "https://homeschoolparamedic.com/privacy.html",
+      "termsUrl": "https://homeschoolparamedic.com/terms.html",
+      "videosUrl": "",
+      "requestsUrl": "",
+      "requestsKey": "",
+      "revenueCatIosKey": "",
+      "revenueCatAndroidKey": ""
+    }
+  }
+}

@@ -1,0 +1,22 @@
+# Builds the Android app in Expo's cloud and uploads it to Google Play (internal testing track).
+# Run it from the GitHub "Actions" tab: pick "Android release", then "Run workflow".
+# Needs the EXPO_TOKEN secret, and a Google Play service account key added to the Expo project.
+name: Android release
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: eas build --platform android --profile production --non-interactive --auto-submit --wait

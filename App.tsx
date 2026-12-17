@@ -1,0 +1,109 @@
+import React, { useCallback, useState } from 'react';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { C } from './src/theme';
+import { StoreProvider, useStore } from './src/store';
+import { PurchasesProvider, usePurchases } from './src/purchases';
+import { pick, diagnostic } from './src/model';
+import { CONFIG } from './src/config';
+import { Nav } from './src/TopicRow';
+import { Home } from './src/screens/Home';
+import { Topics } from './src/screens/Topics';
+import { Videos } from './src/screens/Videos';
+import { Request } from './src/screens/Request';
+import { Settings } from './src/screens/Settings';
+import { Quiz, Session, Result } from './src/screens/Quiz';
+import { Results } from './src/screens/Results';
+import { Paywall } from './src/screens/Paywall';
+import { Cases, FREE_CASE } from './src/screens/Cases';
+import { CasePlayer } from './src/screens/CasePlayer';
+import { Case } from './src/bank';
+
+type Tab = 'home' | 'topics' | 'cases' | 'videos' | 'request' | 'settings';
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'home', label: 'Progress', icon: '◎' },
+  { id: 'topics', label: 'Topics', icon: '☰' },
+  { id: 'cases', label: 'Cases', icon: '✚' },
+  { id: 'videos', label: 'Videos', icon: '▶' },
+  { id: 'settings', label: 'Settings', icon: '⚙' },
+];
+
+function Main() {
+  const { ready, log, setDiagnosticDone } = useStore();
+  const { pro } = usePurchases();
+  const ins = useSafeAreaInsets();
+  const [tab, setTab] = useState<Tab>('home');
+  const [session, setSession] = useState<Session | null>(null);
+  const [results, setResults] = useState<Result[] | null>(null);
+  const [paywall, setPaywall] = useState(false);
+  const [reqTopic, setReqTopic] = useState<string | undefined>();
+  const [kase, setKase] = useState<Case | null>(null);
+
+  const needPro = useCallback(() => { if (pro) return true; setPaywall(true); return false; }, [pro]);
+  const start = (qs: Session['qs'], label: string, kind: Session['kind'] = 'practice') => {
+    if (kind === 'practice' && !needPro()) return;
+    if (qs.length) { setResults(null); setSession({ qs, label, kind }); }
+  };
+  const nav: Nav = {
+    drill: t => start(pick(log, 5, q => q.topic === t), t),
+    request: t => { setReqTopic(t); setSession(null); setResults(null); setTab('request'); },
+    needPro,
+  };
+  const smart = () => start(pick(log, 10), 'Smart practice');
+  const diag = () => start(diagnostic(log, CONFIG.freeDiagnosticSize), 'Diagnostic', 'diag');
+
+  if (!ready) return <View style={[s.fill, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={C.blue2} /></View>;
+  if (paywall) return <Paywall close={() => setPaywall(false)} />;
+  if (kase) return <CasePlayer key={kase.id} c={kase} close={() => { setKase(null); setTab('cases'); }} />;
+  if (session && !results) return (
+    <Quiz key={session.label + session.qs[0]?.id} session={session} needPro={needPro} onRequest={nav.request}
+      onDone={r => { if (session.kind === 'diag' && r.length) setDiagnosticDone(); if (r.length) setResults(r); else setSession(null); }} />
+  );
+  if (session && results) return (
+    <Results results={results} label={session.label} isDiag={session.kind === 'diag'} pro={pro} nav={nav}
+      again={smart} home={() => { setSession(null); setResults(null); setTab('home'); }} upgrade={() => setPaywall(true)} />
+  );
+
+  return (
+    <View style={s.fill}>
+      <View style={s.fill}>
+        {tab === 'home' && <Home nav={nav} startSmart={smart} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} />}
+        {tab === 'cases' && <Cases pro={pro} open={c => { if (c.id === FREE_CASE || needPro()) setKase(c); }} />}
+        {tab === 'topics' && <Topics nav={nav} />}
+        {tab === 'videos' && <Videos nav={nav} openRequest={() => { setReqTopic(undefined); setTab('request'); }} />}
+        {tab === 'request' && <Request preset={reqTopic} />}
+        {tab === 'settings' && <Settings upgrade={() => setPaywall(true)} />}
+      </View>
+      <View style={[s.tabs, { paddingBottom: Math.max(ins.bottom, 8) }]} accessibilityRole="tablist">
+        {TABS.map(t => (
+          <Pressable key={t.id} onPress={() => setTab(t.id)} style={s.tab} accessibilityRole="tab" accessibilityState={{ selected: tab === t.id }} accessibilityLabel={t.label}>
+            <Text style={[s.icon, tab === t.id && { color: C.blue2 }]}>{t.icon}</Text>
+            <Text style={[s.tabT, tab === t.id && { color: C.blue2 }]}>{t.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <StoreProvider>
+        <PurchasesProvider>
+          <StatusBar style="light" />
+          <Main />
+        </PurchasesProvider>
+      </StoreProvider>
+    </SafeAreaProvider>
+  );
+}
+
+const s = StyleSheet.create({
+  fill: { flex: 1, backgroundColor: C.bg },
+  tabs: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: C.line, backgroundColor: '#0a0c0f', paddingTop: 6 },
+  tab: { flex: 1, alignItems: 'center', minHeight: 48, justifyContent: 'center' },
+  icon: { color: C.mute, fontSize: 20 },
+  tabT: { color: C.mute, fontSize: 12, fontWeight: '600', marginTop: 2 },
+});
