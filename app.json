@@ -45,7 +45,10 @@
       "requestsUrl": "",
       "requestsKey": "",
       "revenueCatIosKey": "",
-      "revenueCatAndroidKey": ""
+      "revenueCatAndroidKey": "",
+      "eas": {
+        "projectId": "393445f9-4ef6-40d1-9098-4c653b231d45"
+      }
     }
   }
 }
