@@ -26,6 +26,7 @@ export let CASES: Case[] = [];
 export let TOPICS: Topic[] = [];
 export let ITEMS: Question[] = []; // every scored item: the core bank plus the items inside case studies
 export let REFRESHER = false;      // true when showing EMT/AEMT content
+export let LEVEL: Level = 'Paramedic'; // the student's own level, even while REFRESHER is false for lack of questions
 
 const fits = (x: { track?: string; level?: string }, l: Level) =>
   l === 'Paramedic' ? x.track !== 'refresher' : x.track === 'refresher' && (l === 'AEMT' || x.level === 'EMT');
@@ -34,6 +35,7 @@ let current: Level | null = null;
 export function applyLevel(l: Level) {
   if (l === current) return;
   current = l;
+  LEVEL = l;
   // Until EMT-level questions are in the bank, EMTs see the paramedic questions rather than an empty app.
   const use: Level = data.questions.some(q => fits(q, l)) ? l : 'Paramedic';
   REFRESHER = use !== 'Paramedic';
@@ -47,7 +49,7 @@ export function applyLevel(l: Level) {
 applyLevel('Paramedic');
 
 // Six-second rhythm strips for Beat the Monitor, open to every level. 12-leads are too wide to read against a clock.
-const wide = (xml?: string) => { const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(xml || ''); return !!m && +m[1] / +m[2] > 4; };
+export const wide = (xml?: string) => { const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(xml || ''); return !!m && +m[1] / +m[2] > 4; };
 export const STRIPS = data.questions.filter(q => q.type === 'ecg' && q.choices.length === 4 && wide(ECG[q.image!]));
 
 // Every question in the bank at any level, for the instructor dashboard's "most missed" list.
