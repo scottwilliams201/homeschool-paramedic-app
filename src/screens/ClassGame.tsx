@@ -13,6 +13,9 @@ import { useAccount } from '../account';
 import { confirm } from '../dialog';
 import { Chip } from './Home';
 import { PIXEL, Tracing } from './Game';
+import { CallHost } from '../calls/CallHost';
+import { CallPad } from '../calls/CallPad';
+import { CALLS, callsFor } from '../calls/engine';
 
 const L = 'ABCD';
 const OFFLINE = 'Could not connect. Check your internet connection and try again.';
@@ -22,8 +25,8 @@ export function ClassGame({ close }: { close: () => void }) {
   useFonts({ [PIXEL]: require('@expo-google-fonts/press-start-2p/400Regular/PressStart2P_400Regular.ttf') });
   const { instructor, name, level } = useAccount();
   const [joined, setJoined] = useState<string | null>(null);
-  const [room, setRoom] = useState<{ code: string; qs: LiveQ[] } | null>(null);
-  const [resume, setResume] = useState<{ code: string; title: string; questions: LiveQ[] } | null>(null);
+  const [room, setRoom] = useState<{ code: string; kind: string; qs: LiveQ[] } | null>(null);
+  const [resume, setResume] = useState<{ code: string; kind: string; title: string; questions: LiveQ[] } | null>(null);
   const [code, setCode] = useState('');
   const [as, setAs] = useState(() => { const w = name.trim().split(/\s+/); return (w[0] + (w.length > 1 ? ` ${w[w.length - 1][0].toUpperCase()}.` : '')).slice(0, 16); });
   const [shift, setShift] = useState<Shift | null>(null);
@@ -33,9 +36,10 @@ export function ClassGame({ close }: { close: () => void }) {
   const [lv, setLv] = useState<Level>(level);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  useEffect(() => { if (instructor && !room) live.hosting().then(h => setResume(h?.kind === 'quiz' ? h : null)).catch(() => {}); }, [instructor, room]);
+  useEffect(() => { if (instructor && !room) live.hosting().then(h => setResume(h?.kind === 'quiz' || h?.kind === 'call' ? h : null)).catch(() => {}); }, [instructor, room]);
 
   if (joined) return <Pad code={joined} leave={() => setJoined(null)} />;
+  if (room?.kind === 'call') return <CallHost code={room.code} calls={callsFor(lv)} leave={() => { setResume(null); setRoom(null); }} />;
   if (room) return <Host code={room.code} qs={room.qs} leave={() => { setResume(null); setRoom(null); }} />;
 
   const run = async (f: () => Promise<string | null>) => {
@@ -46,7 +50,8 @@ export function ClassGame({ close }: { close: () => void }) {
   // The class may be at a different level from the instructor's own setting.
   const atLevel = <R,>(f: () => R): R => { applyLevel(lv); try { return f(); } finally { applyLevel(level); } };
   const join = () => run(async () => { const why = await live.join(code, as, shift); if (why === 'team') { setAskShift(true); return null; } if (why) return WHY[why]; setJoined(code); return null; });
-  const host = (g: Game) => run(async () => { const qs = atLevel(() => deal(g, count)); setRoom({ code: await live.start(g.id, g.title, qs, byShift), qs }); return null; });
+  const host = (g: Game) => run(async () => { const qs = atLevel(() => deal(g, count)); setRoom({ code: await live.start(g.id, g.title, qs, byShift), kind: 'quiz', qs }); return null; });
+  const hostCall = () => run(async () => { setRoom({ code: await live.open('call', 'Run the Call', byShift, null), kind: 'call', qs: [] }); return null; });
   return (
     <Screen>
       <Btn kind="link" title="← Back" onPress={close} style={{ alignSelf: 'flex-start' }} />
@@ -68,10 +73,16 @@ export function ClassGame({ close }: { close: () => void }) {
         <Card>
           <H2>Host a game</H2>
           <T mute>Open this on the computer you’ll project from. Starting a new game ends your last one.</T>
-          {resume && <Btn title={`Go back to ${resume.title} (${resume.code})`} onPress={() => setRoom({ code: resume.code, qs: resume.questions })} style={{ marginTop: 12 }} />}
-          <Row style={{ gap: 8, marginVertical: 12 }}>{[5, 10, 15].map(n => <Chip key={n} on={count === n} text={`${n} questions`} onPress={() => setCount(n)} />)}</Row>
-          <Row style={{ gap: 8, marginBottom: 12 }}>{(['EMT', 'AEMT', 'Paramedic'] as Level[]).map(l => <Chip key={l} on={lv === l} text={l === 'AEMT' ? 'Advanced EMT' : l} onPress={() => setLv(l)} />)}</Row>
-          <Row style={{ gap: 8, marginBottom: 6 }}><Chip on={byShift} text="Teams: A, B and C shift" onPress={() => setByShift(true)} /><Chip on={!byShift} text="No teams" onPress={() => setByShift(false)} /></Row>
+          {resume && <Btn title={`Go back to ${resume.title} (${resume.code})`} onPress={() => setRoom({ code: resume.code, kind: resume.kind, qs: resume.questions })} style={{ marginTop: 12 }} />}
+          <Row style={{ gap: 8, marginTop: 12 }}>{(['EMT', 'AEMT', 'Paramedic'] as Level[]).map(l => <Chip key={l} on={lv === l} text={l === 'AEMT' ? 'Advanced EMT' : l} onPress={() => setLv(l)} />)}</Row>
+          <Row style={{ gap: 8, marginTop: 8 }}><Chip on={byShift} text="Teams: A, B and C shift" onPress={() => setByShift(true)} /><Chip on={!byShift} text="No teams" onPress={() => setByShift(false)} /></Row>
+          {CALLS.length > 0 && <>
+            <T style={{ marginTop: 18, fontWeight: '700' }}>Work a patient together</T>
+            <T mute small>Every phone gets a job on the crew. With teams, each shift works its own copy of the same patient.</T>
+            <Btn kind="sec" title="Run the Call" disabled={busy} onPress={hostCall} style={{ marginTop: 8 }} />
+          </>}
+          <T style={{ marginTop: 18, fontWeight: '700' }}>Race through questions</T>
+          <Row style={{ gap: 8, marginVertical: 8 }}>{[5, 10, 15].map(n => <Chip key={n} on={count === n} text={`${n} questions`} onPress={() => setCount(n)} />)}</Row>
           {atLevel(() => GAMES.filter(g => g.pool().length)).map(g => <Btn key={g.id} kind="sec" title={g.title} disabled={busy} onPress={() => host(g)} style={{ marginTop: 8 }} />)}
         </Card>
       )}
@@ -115,6 +126,7 @@ function Pad({ code, leave }: { code: string; leave: () => void }) {
   if (gone) body = mid('Game over', 'The instructor closed this game.');
   else if (!g) body = mid('Joining…');
   else if (g.phase === 'removed') body = mid('Removed', WHY.removed);
+  else if (g.kind === 'call') body = <CallPad g={g} opensAt={opensAt} submit={async m => { const ok = await live.submit(code, g.n, m); refresh(); return ok; }} />;
   else if (g.phase === 'lobby') body = mid('You’re in!', `Playing as ${g.name}${g.team ? ` for ${g.team} shift` : ''}. Watch the big screen.`, C.ok);
   else if (g.phase === 'done') body = mid(g.rank! <= 10 ? `${ordinal(g.rank!).toLowerCase()} place` : 'Good game!', `${place}.${crewLine}`, g.rank! <= 3 ? C.warn : C.ink);
   else if (g.phase === 'reveal') body = pick == null ? mid('No answer', `It was ${L[g.answer!]}: ${g.choices![g.answer!]}. You’re ${place}.${crewLine}`)
@@ -129,11 +141,11 @@ function Pad({ code, leave }: { code: string; leave: () => void }) {
     </Pressable>))}</View>;
 
   const over = gone || g?.phase === 'done' || g?.phase === 'removed';
-  const open = g?.phase === 'ask' && Date.now() >= opensAt;
+  const open = g?.kind === 'quiz' && g.phase === 'ask' && Date.now() >= opensAt;
   return (
     <View style={[s.fill, { paddingTop: ins.top + 12, paddingBottom: Math.max(ins.bottom, 14), paddingHorizontal: 18 }]}>
       <Row style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-        <T mute>{g && g.n >= 0 && !over ? `${g.n + 1} of ${g.total}` : ' '}</T>
+        <T mute>{g && g.kind === 'quiz' && g.n >= 0 && !over ? `${g.n + 1} of ${g.total}` : ' '}</T>
         {open && <Text style={[s.sec, left <= 5 && { color: C.warn }]}>{left}</Text>}
         <Pressable onPress={over ? leave : () => confirm('Leave the game?', 'You can come back in with the same code.', 'Leave', leave)} accessibilityRole="button" style={s.exit}><T mute>{over ? 'Close' : 'Leave'}</T></Pressable>
       </Row>
