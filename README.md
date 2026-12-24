@@ -31,3 +31,14 @@ Set up a new Supabase project:
 
 EMT and Advanced EMT students get the items marked `track: refresher` once those are in the bank (`scripts/build-bank.js`
 reads the main `refresher/` files). Until then they see the paramedic questions.
+
+## Games
+
+Timed games on the home screen: ten questions, 20 seconds each. `src/games/engine.ts` holds the rules and says what a game needs,
+`src/screens/Game.tsx` plays any of them, and `src/games/index.ts` lists them. A new game is one file with its questions, a line in
+that list, and its name in `GAMES` in `dashboard/app.js`. Beat the Monitor uses every approved rhythm-strip question in the bank.
+
+Each game id has its own high score board. Boards need accounts; without them each player only sees their own best. Points are
+worked out in the database (`round_points`) with the same rule as the engine, but the phone says which answers were right, so
+treat scores as friendly competition, not a grade. Players appear under a made-up call sign unless they choose to show their
+first name and last initial. An instructor can take someone off the boards from the student's page on the dashboard.

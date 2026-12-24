@@ -17,6 +17,8 @@ import { Quiz, Session, Result } from './src/screens/Quiz';
 import { Results } from './src/screens/Results';
 import { Paywall } from './src/screens/Paywall';
 import { Cases, freeCase } from './src/screens/Cases';
+import { GameScreen } from './src/screens/Game';
+import { Game } from './src/games/engine';
 import { SignIn, Profile } from './src/screens/SignIn';
 import { AccountProvider, useAccount } from './src/account';
 import { FeedbackProvider } from './src/Feedback';
@@ -54,6 +56,8 @@ function Main({ signIn }: { signIn: () => void }) {
   const [reqTopic, setReqTopic] = useState<string | undefined>();
   const [kase, setKase] = useState<Case | null>(null);
 
+  const [game, setGame] = useState<Game | null>(null);
+
   const needPro = useCallback(() => { if (pro) return true; setPaywall(true); return false; }, [pro]);
   const start = (qs: Session['qs'], label: string, kind: Session['kind'] = 'practice') => {
     if (kind === 'practice' && !needPro()) return;
@@ -68,6 +72,7 @@ function Main({ signIn }: { signIn: () => void }) {
   const diag = () => start(diagnostic(log, CONFIG.freeDiagnosticSize), 'Diagnostic', 'diag');
 
   if (paywall) return <Paywall close={() => setPaywall(false)} signIn={signIn} />;
+  if (game) return <GameScreen game={game} close={() => setGame(null)} signIn={signIn} />;
   if (kase) return <CasePlayer key={kase.id} c={kase} close={() => { setKase(null); setTab('cases'); }} />;
   if (session && !results) return (
     <Quiz key={session.label + session.qs[0]?.id} session={session} needPro={needPro} onRequest={nav.request}
@@ -81,7 +86,7 @@ function Main({ signIn }: { signIn: () => void }) {
   return (
     <View style={s.fill}>
       <View style={s.fill}>
-        {tab === 'home' && <Home nav={nav} startSmart={smart} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} openRequest={() => { setReqTopic(undefined); setTab('request'); }} signIn={signIn} />}
+        {tab === 'home' && <Home nav={nav} startSmart={smart} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} openRequest={() => { setReqTopic(undefined); setTab('request'); }} openGame={setGame} signIn={signIn} />}
         {tab === 'cases' && <Cases pro={pro} open={c => { if (c.id === freeCase() || needPro()) setKase(c); }} />}
         {tab === 'topics' && <Topics nav={nav} />}
         {tab === 'videos' && <Videos nav={nav} openRequest={() => { setReqTopic(undefined); setTab('request'); }} />}

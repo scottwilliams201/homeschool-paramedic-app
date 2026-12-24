@@ -6,13 +6,15 @@ import { areaStat, readiness, topicStat, READY } from '../model';
 import { TOPICS, QUESTIONS, REFRESHER } from '../bank';
 import { useStore } from '../store';
 import { TopicRow, Nav } from '../TopicRow';
+import { GAMES } from '../games';
+import { Game } from '../games/engine';
 import { useAccount } from '../account';
 import { useFeedback } from '../Feedback';
 
 export const INTRO = 'Study at your own pace, on your own schedule. Homeschool Paramedic works like a personal tutor: it learns which topics you have down and which ones are tripping you up, then gives you the questions and instructor videos you need next. If a topic still doesn’t click, request a video and your instructor will make it.';
 
-export function Home({ nav, startSmart, startDiag, startArea, openCases, openRequest, signIn }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void; signIn: () => void }) {
-  const { log, caseLog } = useStore();
+export function Home({ nav, startSmart, startDiag, startArea, openCases, openRequest, openGame, signIn }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void; openGame: (g: Game) => void; signIn: () => void }) {
+  const { log, caseLog, bests } = useStore();
   const { enabled, user, freeAccess } = useAccount();
   const feedback = useFeedback();
   const any = Object.keys(log).length > 0;
@@ -97,6 +99,14 @@ export function Home({ nav, startSmart, startDiag, startArea, openCases, openReq
         <Btn title={any ? 'Smart practice' : 'Take the free diagnostic'} onPress={any ? startSmart : startDiag} />
         <Btn kind="sec" title={any ? 'Retake the diagnostic' : 'Smart practice'} onPress={any ? startDiag : startSmart} />
       </View>
+
+      {GAMES.filter(g => g.pool().length).map(g => (
+        <Card key={g.id} style={{ borderColor: C.blue }}>
+          <H2>{g.title}</H2>
+          <T mute>{bests[g.id] ? `Your best is ${bests[g.id].toLocaleString()}. Think you can beat it?` : g.pitch}</T>
+          <Btn kind="sec" title={`Play ${g.title}`} onPress={() => openGame(g)} style={{ marginTop: 10 }} />
+        </Card>
+      ))}
 
       <Card>
         <H2>Work on these next</H2>
