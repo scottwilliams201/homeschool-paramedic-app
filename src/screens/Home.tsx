@@ -100,11 +100,12 @@ export function Home({ nav, startSmart, startDiag, startArea, openCases, openReq
         <Btn kind="sec" title={any ? 'Retake the diagnostic' : 'Smart practice'} onPress={any ? startDiag : startSmart} />
       </View>
 
-      {GAMES.filter(g => g.pool().length).map(g => (
+      {GAMES.filter(g => g.home !== false && g.pool().length).map(g => ({ g, locked: g.locked?.(log) })).map(({ g, locked }) => (
         <Card key={g.id} style={{ borderColor: C.blue }}>
           <H2>{g.title}</H2>
           <T mute>{bests[g.id] ? `Your best is ${bests[g.id].toLocaleString()}. Think you can beat it?` : g.pitch}</T>
-          <Btn kind="sec" title={`Play ${g.title}`} onPress={() => openGame(g)} style={{ marginTop: 10 }} />
+          {locked ? <T small mute style={{ marginTop: 10 }}>{locked}</T>
+            : <Btn kind="sec" title={`Play ${g.title}`} onPress={() => openGame(g)} style={{ marginTop: 10 }} />}
         </Card>
       ))}
 

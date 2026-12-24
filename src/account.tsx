@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { backend } from './backend';
 import { newId, Outbox, useStore } from './store';
-import { Board } from './games/engine';
+import { Board, Tag } from './games/engine';
 import { readiness } from './model';
 import { applyLevel, BANK_VERSION, Level, questionIndex, REFRESHER } from './bank';
 
@@ -25,7 +25,7 @@ interface AState {
   saveProfile: (p: { name?: string; level?: Level }) => void;
   sendMessage: (kind: 'request' | 'report' | 'feedback', subject: string, body: string) => boolean; // false when signed out
   highScores: (game: string, week: boolean) => Promise<Board | null>;                 // null when it can't be reached
-  setPlayer: (p: { show?: boolean; newCall?: boolean }) => Promise<boolean>;
+  setPlayer: (t: Tag) => Promise<string | null>;                       // how you show on every board; an error message, or null
   signOut: () => Promise<string | null>;
   deleteAccount: () => Promise<string | null>;
 }
@@ -179,8 +179,11 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
       return error ? null : data as Board;
     } catch { return null; }
   }, [sync]);
-  const setPlayer = useCallback(async (p: { show?: boolean; newCall?: boolean }) => {
-    try { return !(await backend!.rpc('set_player', { show: p.show ?? null, new_call: !!p.newCall })).error; } catch { return false; }
+  const setPlayer = useCallback(async (t: Tag) => {
+    try {
+      const { error } = await backend!.rpc('set_player', { p_initials: t.initials, p_city: t.city, p_state: t.state });
+      return !error ? null : error.code === '22023' ? 'Those initials aren’t allowed. Try different ones.' : OFFLINE;
+    } catch { return OFFLINE; }
   }, []);
 
   const forget = async () => {

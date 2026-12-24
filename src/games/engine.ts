@@ -1,6 +1,8 @@
-// The shared engine for timed games: what a game is, dealing a round, points and player names.
+// The shared engine for timed games: what a game is, dealing a round, points and the board.
 // src/screens/Game.tsx plays any Game. The database works out points with the same rule
 // (round_points in supabase/schema.sql), so change both together.
+
+import type { Log } from '../model';
 
 export interface GameQ {
   id: string;
@@ -17,6 +19,8 @@ export interface Game {
   pitch: string;            // one line on the home screen card
   intro: string;            // how to play, on the start screen
   pool: () => GameQ[];      // everything that may be asked, for the student's current level; an empty list hides the game
+  locked?: (log: Log) => string | null;   // why the student can't play yet, shown in place of the Play button; null when open
+  home?: false;             // leave it off the home screen, for games opened from somewhere else
 }
 
 export const ROUND = 10;
@@ -57,11 +61,11 @@ export function deal(game: Game): GameQ[] {
   return out;
 }
 
-export interface Player { rank: number; points: number; correct: number; name: string | null; call: number; me: boolean }
-export interface Board { rows: Player[]; me: { rank: number | null; points: number | null; showName: boolean; name: string | null; call: number } }
+// Players show as three initials, like an old arcade machine, with a city and state only if they chose to add one.
+export interface Tag { initials: string; city: string | null; state: string | null }
+export interface Player extends Tag { rank: number; points: number; me: boolean }
+export interface Board { rows: Player[]; me: { initials: string | null; city: string | null; state: string | null; rank: number | null; points: number | null } }
 
-// Players go by a made-up call sign unless they choose to show their name.
-const SIGNS = ['Rescue', 'Medic', 'Ladder', 'Engine', 'Falcon', 'Ranger', 'Beacon', 'Summit', 'Maverick', 'Echo', 'Comet', 'Bravo', 'Granite', 'Raven',
-  'Lifeline', 'Phoenix', 'Thunder', 'Cobalt', 'Sierra', 'Atlas', 'Compass', 'Delta', 'Harbor', 'Nomad', 'Orbit'];
-export const callSign = (n: number) => `${SIGNS[n % SIGNS.length]} ${Math.floor(n / SIGNS.length) % 90 + 10}`;
-export const playerName = (p: { name: string | null; call: number }) => p.name || callSign(p.call);
+export const STATES = 'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR GU VI AS MP'.split(' ');
+export const cityOk = (c: string) => /^[A-Za-z][A-Za-z .'-]{0,27}$/.test(c);
+export const ordinal = (n: number) => n + (n % 100 > 10 && n % 100 < 14 ? 'TH' : ['TH', 'ST', 'ND', 'RD'][n % 10] || 'TH');

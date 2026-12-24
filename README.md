@@ -40,5 +40,5 @@ that list, and its name in `GAMES` in `dashboard/app.js`. Beat the Monitor uses 
 
 Each game id has its own high score board. Boards need accounts; without them each player only sees their own best. Points are
 worked out in the database (`round_points`) with the same rule as the engine, but the phone says which answers were right, so
-treat scores as friendly competition, not a grade. Players appear under a made-up call sign unless they choose to show their
-first name and last initial. An instructor can take someone off the boards from the student's page on the dashboard.
+treat scores as friendly competition, not a grade. Players enter three initials to get on the board, and can choose to show
+their city and state. An instructor can take someone off the boards from the student's page on the dashboard.

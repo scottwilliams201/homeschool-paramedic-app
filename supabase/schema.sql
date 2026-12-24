@@ -68,9 +68,11 @@ create table if not exists public.case_results (
   primary key (user_id, client_id)
 );
 
--- How a student appears on the high score board: a made-up call sign, unless they choose to show their name.
-alter table public.students add column if not exists show_name boolean not null default false;
-alter table public.students add column if not exists call_sign int not null default floor(random() * 2250)::int;
+-- How a student appears on the high score boards. Nobody is listed until they enter initials,
+-- and city and state are only stored for students who choose to show them.
+alter table public.students add column if not exists initials text check (initials ~ '^[A-Z]{3}$');
+alter table public.students add column if not exists city text check (city ~ '^[A-Za-z][A-Za-z .''-]{0,27}$');
+alter table public.students add column if not exists state text check (state ~ '^[A-Z]{2}$');
 
 -- Finished rounds of the timed games. game is the id in src/games.
 create table if not exists public.game_rounds (
@@ -149,13 +151,6 @@ begin
   end loop;
   return next;
 end $$;
-
--- "Dana Smith" becomes "Dana S."
-create or replace function public.short_name(full_name text) returns text
-language sql immutable set search_path = '' as $$
-  select nullif(left(w[1], 16) || case when cardinality(w) > 1 then ' ' || upper(left(w[cardinality(w)], 1)) || '.' else '' end, '')
-  from (select regexp_split_to_array(btrim(full_name), '\s+') w) x
-$$;
 
 -- ---------------------------------------------------------------- used by the app
 
@@ -243,36 +238,38 @@ language sql stable security definer set search_path = '' as $$
         where user_id = auth.uid() and kind = 'request' order by subject, sent_at desc) m), '{}'))
 $$;
 
--- One game's board: each player's best round, this week (from Monday) or ever. Says which row is the caller's,
--- and gives nobody's email, id or full name.
+-- One game's board, top ten: each player's best round, this week (from Monday) or ever. Says which row is the caller's,
+-- and gives nobody's name, email or id.
 create or replace function public.high_scores(game text, week boolean default true) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare uid uuid := auth.uid();
 begin
   if not exists (select 1 from public.students where id = uid) then raise exception 'Sign in first' using errcode = '42501'; end if;
   return (with best as (
-    select distinct on (user_id) user_id, points, correct, played_at from public.game_rounds g
+    select distinct on (user_id) user_id, points, played_at from public.game_rounds g
     where g.game = high_scores.game and (not week or played_at >= date_trunc('week', now()))
     order by user_id, points desc, played_at),
   ranked as (
-    select b.*, rank() over (order by b.points desc) as rank, s.call_sign,
-      case when s.show_name then public.short_name(s.name) end as shown
-    from best b join public.students s on s.id = b.user_id)
+    select b.*, rank() over (order by b.points desc) as rank, s.initials, s.city, s.state
+    from best b join public.students s on s.id = b.user_id where s.initials is not null)
   select jsonb_build_object(
-    'rows', coalesce((select jsonb_agg(jsonb_build_object('rank', r.rank, 'points', r.points, 'correct', r.correct,
-        'name', r.shown, 'call', r.call_sign, 'me', r.user_id = uid) order by r.points desc, r.played_at)
-      from (select * from ranked order by points desc, played_at limit 25) r), '[]'),
-    'me', (select jsonb_build_object('rank', r.rank, 'points', r.points, 'showName', s.show_name, 'name', public.short_name(s.name), 'call', s.call_sign)
+    'rows', coalesce((select jsonb_agg(jsonb_build_object('rank', r.rank, 'points', r.points, 'initials', r.initials,
+        'city', r.city, 'state', r.state, 'me', r.user_id = uid) order by r.points desc, r.played_at)
+      from (select * from ranked order by points desc, played_at limit 10) r), '[]'),
+    'me', (select jsonb_build_object('rank', r.rank, 'points', r.points, 'initials', s.initials, 'city', s.city, 'state', s.state)
       from public.students s left join ranked r on r.user_id = s.id where s.id = uid)));
 end $$;
 
-create or replace function public.set_player(show boolean default null, new_call boolean default false) returns void
+-- City and state go together: leaving either out erases both.
+create or replace function public.set_player(p_initials text, p_city text default null, p_state text default null) returns void
 language plpgsql security definer set search_path = '' as $$
+declare i text := upper(p_initials); c text := nullif(btrim(p_city), ''); st text := upper(nullif(btrim(p_state), ''));
 begin
   if auth.uid() is null then raise exception 'Sign in first' using errcode = '42501'; end if;
-  update public.students set show_name = coalesce(show, show_name),
-    call_sign = case when new_call then floor(random() * 2250)::int else call_sign end
-  where id = auth.uid();
+  if i is null or i !~ '^[A-Z]{3}$' or i = any (array['ASS','FUK','FUC','FUX','FCK','FAG','KKK','NIG','NGR','CUM','SEX','TIT','CNT','CUN','DIK','DIC','COK','COC','JIZ','VAG','JAP','GOK','KYK','WOP','SPC','SPK','HOE','PIS','SHT','WTF','STD','GAY','JEW','NAZ','RAP','POO','PEE','SUK','XXX'])
+    then raise exception 'Pick other initials' using errcode = '22023'; end if;
+  if c is null or st is null then c := null; st := null; end if;
+  update public.students set initials = i, city = c, state = st where id = auth.uid();
 end $$;
 
 create or replace function public.delete_my_account() returns void
@@ -362,13 +359,13 @@ begin
       select game, count(*) rounds, max(points) best, max(played_at) as last from public.game_rounds where user_id = sid group by game) t), '[]'));
 end $$;
 
--- For a score that can't be real, or a name that shouldn't be on the board.
+-- For a score that can't be real, or a place name that shouldn't be on the board.
 create or replace function public.admin_clear_scores(sid uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   perform public.require_instructor();
   delete from public.game_rounds where user_id = sid;
-  update public.students set show_name = false where id = sid;
+  update public.students set initials = null, city = null, state = null where id = sid;
 end $$;
 
 create or replace function public.admin_add_access(emails text[], grp text, expires timestamptz default null, lvl text default null) returns int
@@ -445,13 +442,13 @@ do $$
 declare f text;
 begin
   foreach f in array array['my_email()','is_instructor()','require_instructor()','clean_time(double precision)','sync(jsonb)','my_progress()',
-    'round_points(jsonb)','short_name(text)','high_scores(text,boolean)','set_player(boolean,boolean)','admin_clear_scores(uuid)',
+    'round_points(jsonb)','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)',
     'delete_my_account()','admin_overview()','admin_topics(text)','admin_student(uuid)','admin_add_access(text[],text,timestamptz,text)',
     'admin_remove_access(text)','admin_handle_message(bigint,boolean)','admin_set_questions(jsonb)','idle_subscribers()','mark_reminded(uuid)',
     'set_subscription(uuid,text,text,timestamptz,boolean,timestamptz)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['is_instructor()','sync(jsonb)','my_progress()','high_scores(text,boolean)','set_player(boolean,boolean)','admin_clear_scores(uuid)','delete_my_account()','admin_overview()','admin_topics(text)',
+  foreach f in array array['is_instructor()','sync(jsonb)','my_progress()','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)','delete_my_account()','admin_overview()','admin_topics(text)',
     'admin_student(uuid)','admin_add_access(text[],text,timestamptz,text)','admin_remove_access(text)','admin_handle_message(bigint,boolean)','admin_set_questions(jsonb)'] loop
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
