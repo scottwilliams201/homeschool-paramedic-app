@@ -48,10 +48,10 @@ const shuffle = <T,>(a: T[]): T[] => {
   for (let i = n.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [n[i], n[j]] = [n[j], n[i]]; }
   return n;
 };
-export function deal(game: Game): GameQ[] {
+export function deal(game: Game, count = ROUND): GameQ[] {
   const seen = new Set<string>(), out: GameQ[] = [];
   for (const q of shuffle(game.pool())) {
-    if (out.length === ROUND) break;
+    if (out.length === count) break;
     const key = q.once ?? q.id;
     if (seen.has(key)) continue;
     seen.add(key);

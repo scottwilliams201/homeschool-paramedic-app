@@ -18,6 +18,7 @@ interface AState {
   levelLocked: boolean;             // set by the instructor for the whole class
   freeAccess: boolean;              // on the instructor's free access list
   group: string | null;
+  instructor: boolean;              // may host class games
   needsProfile: boolean;            // signed in, but we don't know their name yet
   sendCode: (email: string) => Promise<string | null>;                  // these return an error message, or null
   verifyCode: (email: string, code: string) => Promise<string | null>;
@@ -206,6 +207,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
   return <Ctx.Provider value={{
     enabled: !!backend, loading, user: session ? { id: session.user.id, email: session.user.email || '' } : null, name, level,
     levelLocked: !!uid && !!access?.levelLocked, freeAccess, group: uid ? access?.group ?? null : null, needsProfile: linked && !name,
+    instructor: !!uid && !!access?.instructor,
     sendCode, verifyCode, passwordSignIn, saveProfile, sendMessage, highScores, setPlayer, signOut, deleteAccount,
   }}>{children}</Ctx.Provider>;
 }
