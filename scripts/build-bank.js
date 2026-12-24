@@ -75,3 +75,9 @@ try {
 fs.writeFileSync(path.join(__dirname, '..', 'assets', 'bank.json'), JSON.stringify(out));
 const counts = {}; out.questions.forEach(q => counts[q.type] = (counts[q.type] || 0) + 1);
 console.log('bank.json:', out.questions.length, 'questions', counts, out.cases.length, 'cases', out.cases.reduce((s, c) => s + c.phases.reduce((t, p) => t + p.items.length, 0), 0), 'case items', dropped, 'dropped', Object.keys(out.ecg).length, 'images');
+
+// Run the Call: approved calls only. The folder's own build script has already set the drafts aside.
+let calls = [];
+try { calls = read('calls/calls.json').filter(c => c.status === 'approved'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+fs.writeFileSync(path.join(__dirname, '..', 'assets', 'calls.json'), JSON.stringify(calls));
+console.log('calls.json:', calls.length, 'calls');

@@ -55,6 +55,16 @@ Teams are the three shifts, A, B and C; a shift's score is its players' average,
 Hosting is limited to the `instructors` table by `can_host()`. The database holds the answers and does the timing, and phones ask it
 for news about once a second, so 40 players make roughly 40 small requests a second. Class points don't go on the high score boards.
 
+### Run the Call
+
+A second kind of class game, in `src/calls/`. Each shift is a crew working its own copy of the same patient; with no teams, the class is one crew.
+Every phone gets a job (lead, airway, meds, monitor), information nobody else can see, and one decision per beat. People sharing a job vote.
+Decisions move the patient's condition, and the shift with the best patient wins. Crew size doesn't matter, because each job makes one decision.
+`engine.ts` holds the rules, `CallBoard.tsx` the big screen and `CallPad.tsx` the phone. Rooms and joining come from the class games above.
+
+Calls are in `assets/calls.json`, copied by `scripts/build-bank.js` from the question bank's `calls/` folder. Only calls Scott has approved are included,
+and the host's button stays hidden until there is at least one. Beats and choices are matched by position, so don't reorder a call while a class is playing.
+
 ## Games
 
 Timed games on the home screen: ten questions, 20 seconds each. `src/games/engine.ts` holds the rules and says what a game needs,
