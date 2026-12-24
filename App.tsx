@@ -18,6 +18,7 @@ import { Results } from './src/screens/Results';
 import { Paywall } from './src/screens/Paywall';
 import { Cases, freeCase } from './src/screens/Cases';
 import { GameScreen } from './src/screens/Game';
+import { ClassGame } from './src/screens/ClassGame';
 import { Game } from './src/games/engine';
 import { SignIn, Profile } from './src/screens/SignIn';
 import { AccountProvider, useAccount } from './src/account';
@@ -58,13 +59,14 @@ function Main({ signIn }: { signIn: () => void }) {
   const [reqTopic, setReqTopic] = useState<string | undefined>();
   const [kase, setKase] = useState<Case | null>(null);
 
+  const [inClass, setInClass] = useState(false);
   const [game, setGame] = useState<Game | null>(null);
 
   // Offer the class quiz as soon as it's due, once per visit; after that it waits on the home screen.
   const [quizOpen, setQuizOpen] = useState(false);
   const offered = useRef<string | null>(null);
   const lastQuiz = useRef(classQuiz); if (classQuiz) lastQuiz.current = classQuiz; // so a change on the server can't close a quiz halfway
-  const due = classQuiz?.stage ?? null, busy = !!(session || paywall || kase || game);
+  const due = classQuiz?.stage ?? null, busy = !!(session || paywall || kase || game || inClass);
   useEffect(() => { if (due && !busy && offered.current !== due) { offered.current = due; setQuizOpen(true); } }, [due, busy]);
 
   const needPro = useCallback(() => { if (pro) return true; setPaywall(true); return false; }, [pro]);
@@ -83,6 +85,7 @@ function Main({ signIn }: { signIn: () => void }) {
 
   if (paywall) return <Paywall close={() => setPaywall(false)} signIn={signIn} />;
   if (quizOpen && lastQuiz.current) return <ClassQuiz quiz={lastQuiz.current} close={() => setQuizOpen(false)} />;
+  if (inClass) return <ClassGame close={() => setInClass(false)} />;
   if (game) return <GameScreen game={game} close={() => setGame(null)} signIn={signIn} />;
   if (kase) return <CasePlayer key={kase.id} c={kase} close={() => { setKase(null); setTab('cases'); }} />;
   if (session && !results) return (
@@ -97,7 +100,7 @@ function Main({ signIn }: { signIn: () => void }) {
   return (
     <View style={s.fill}>
       <View style={s.fill}>
-        {tab === 'home' && <Home nav={nav} startSmart={smart} startMisses={startMisses} openQuiz={() => setQuizOpen(true)} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} openRequest={() => { setReqTopic(undefined); setTab('request'); }} openGame={setGame} signIn={signIn} />}
+        {tab === 'home' && <Home nav={nav} startSmart={smart} startMisses={startMisses} openQuiz={() => setQuizOpen(true)} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} openRequest={() => { setReqTopic(undefined); setTab('request'); }} openGame={setGame} openClass={() => setInClass(true)} signIn={signIn} />}
         {tab === 'cases' && <Cases pro={pro} open={c => { if (c.id === freeCase() || needPro()) setKase(c); }} />}
         {tab === 'topics' && <Topics nav={nav} openGame={setGame} />}
         {tab === 'videos' && <Videos nav={nav} openRequest={() => { setReqTopic(undefined); setTab('request'); }} />}

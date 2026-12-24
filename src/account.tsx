@@ -27,6 +27,7 @@ interface AState {
   freeAccess: boolean;              // on the instructor's free access list
   group: string | null;
   classQuiz: ClassQuizState | null; // null unless this student is in a class that takes it
+  instructor: boolean;              // may host class games
   needsProfile: boolean;            // signed in, but we don't know their name yet
   sendCode: (email: string) => Promise<string | null>;                  // these return an error message, or null
   verifyCode: (email: string, code: string) => Promise<string | null>;
@@ -222,10 +223,12 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
     const stage = !hasClassQuiz(lvl) ? null : !before && !qa.open ? 'before' : before && !after && qa.open ? 'after' : null;
     if (before || stage) classQuiz = { stage, form, level: lvl, before, after };
   }
-  applyLevel(level, !!classQuiz && !classQuiz.after);
+  // Held for instructors too, so a class game on the big screen never gives a quiz question away.
+  applyLevel(level, (!!classQuiz && !classQuiz.after) || (!!uid && !!access?.instructor));
   return <Ctx.Provider value={{
     enabled: !!backend, loading, user: session ? { id: session.user.id, email: session.user.email || '' } : null, name, level,
     levelLocked: !!uid && !!access?.levelLocked, freeAccess, group: uid ? access?.group ?? null : null, classQuiz, needsProfile: linked && !name,
+    instructor: !!uid && !!access?.instructor,
     sendCode, verifyCode, passwordSignIn, saveProfile, sendMessage, highScores, setPlayer, signOut, deleteAccount,
   }}>{children}</Ctx.Provider>;
 }

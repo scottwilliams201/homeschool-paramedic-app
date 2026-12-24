@@ -13,9 +13,9 @@ import { useFeedback } from '../Feedback';
 
 export const INTRO = 'Study at your own pace, on your own schedule. Homeschool Paramedic works like a personal tutor: it learns which topics you have down and which ones are tripping you up, then gives you the questions and instructor videos you need next. If a topic still doesn’t click, request a video and your instructor will make it.';
 
-export function Home({ nav, startSmart, startMisses, openQuiz, startDiag, startArea, openCases, openRequest, openGame, signIn }: { nav: Nav; startSmart: () => void; startMisses: () => void; openQuiz: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void; openGame: (g: Game) => void; signIn: () => void }) {
+export function Home({ nav, startSmart, startMisses, openQuiz, startDiag, startArea, openCases, openRequest, openGame, openClass, signIn }: { nav: Nav; startSmart: () => void; startMisses: () => void; openQuiz: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void; openGame: (g: Game) => void; openClass: () => void; signIn: () => void }) {
   const { log, caseLog, bests } = useStore();
-  const { enabled, user, freeAccess, classQuiz } = useAccount();
+  const { enabled, user, freeAccess, classQuiz, instructor } = useAccount();
   const feedback = useFeedback();
   const any = Object.keys(log).length > 0;
   const r = useMemo(() => readiness(log, caseLog), [log, caseLog]);
@@ -124,6 +124,13 @@ export function Home({ nav, startSmart, startMisses, openQuiz, startDiag, startA
         </Card>
       )}
 
+      {enabled && (
+        <Card style={{ borderColor: C.blue }}>
+          <H2>Class game</H2>
+          <T mute>{instructor ? 'Put a game on the big screen and let the class answer on their phones.' : 'Playing in class? Join with the code on the screen.'}</T>
+          <Btn kind="sec" title={!user ? 'Sign in to join' : instructor ? 'Host or join' : 'Join a class game'} onPress={user ? openClass : signIn} style={{ marginTop: 10 }} />
+        </Card>
+      )}
       {GAMES.filter(g => g.home !== false && g.pool().length).map(g => ({ g, locked: g.locked?.(log) })).map(({ g, locked }) => (
         <Card key={g.id} style={{ borderColor: C.blue }}>
           <H2>{g.title}</H2>

@@ -330,6 +330,246 @@ begin
   delete from auth.users where id = auth.uid();   -- everything else goes with it
 end $$;
 
+-- ---------------------------------------------------------------- live class games
+-- A host starts a game and gets a code; players join with it and answer on their phones. The phones never
+-- receive the right answer until the host shows it, and points are timed here. Phones ask for the state
+-- about once a second. Games older than a day are erased whenever a new one starts.
+
+create table if not exists public.live_games (
+  code       text primary key,
+  host       uuid not null references public.students(id) on delete cascade,
+  kind       text not null default 'quiz',       -- 'quiz' uses questions; any other kind runs on shared and live_moves
+  shared     jsonb,                              -- what the host wants every phone to see (not used by quizzes)
+  game       text not null,
+  title      text not null,
+  teams      boolean not null default false,     -- players pick A, B or C shift
+  questions  jsonb not null,                     -- [{stem, choices, answer, rationale, strip}]
+  n          int not null default -1,            -- question on screen, from 0
+  phase      text not null default 'lobby' check (phase in ('lobby', 'ask', 'reveal', 'done')),
+  asked_at   timestamptz,                        -- when this question opens; a few seconds ahead, so every phone is ready
+  created_at timestamptz not null default now()
+);
+create table if not exists public.live_players (
+  code    text not null references public.live_games(code) on delete cascade,
+  user_id uuid not null references public.students(id) on delete cascade,
+  seat    int generated always as identity,      -- how the host refers to a player
+  name    text not null,
+  team    text check (team in ('A', 'B', 'C')),
+  role    text,                                  -- set by the host, for kinds that hand out jobs
+  removed boolean not null default false,
+  primary key (code, user_id)
+);
+create table if not exists public.live_answers (
+  code    text not null,
+  n       int not null,
+  user_id uuid not null,
+  pick    int not null,
+  correct boolean not null,
+  streak  int not null,
+  points  int not null,
+  primary key (code, n, user_id),
+  foreign key (code, user_id) references public.live_players(code, user_id) on delete cascade
+);
+create table if not exists public.live_moves (   -- what each player sent at each step, for kinds other than quiz
+  code    text not null,
+  n       int not null,
+  user_id uuid not null,
+  value   jsonb not null,
+  primary key (code, n, user_id),
+  foreign key (code, user_id) references public.live_players(code, user_id) on delete cascade
+);
+do $$
+declare t text;
+begin
+  foreach t in array array['live_games','live_players','live_answers','live_moves'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from public, anon, authenticated', t);
+  end loop;
+end $$;
+
+-- Who may host. Only instructors for now; widen this one function to let other teachers in.
+create or replace function public.can_host() returns boolean
+language sql stable security definer set search_path = '' as $$ select public.is_instructor() $$;
+
+create or replace function public.live_start(p_game text, p_title text, p_questions jsonb, p_teams boolean default false) returns text
+language plpgsql security definer set search_path = '' as $$
+declare c text; q jsonb; k int;
+begin
+  if not public.can_host() then raise exception 'Only instructors can host' using errcode = '42501'; end if;
+  if jsonb_array_length(p_questions) not between 1 and 20 or length(p_questions::text) > 2000000 then raise exception 'Bad question list'; end if;
+  for q in select value from jsonb_array_elements(p_questions) loop
+    k := jsonb_array_length(q->'choices');
+    if k is null or k not between 2 and 4 or (q->>'answer')::int not between 0 and k - 1 then raise exception 'Bad question'; end if;
+  end loop;
+  delete from public.live_games where created_at < now() - interval '1 day' or host = auth.uid();
+  loop
+    c := lpad(floor(random() * 1000000)::int::text, 6, '0');
+    insert into public.live_games (code, host, game, title, teams, questions)
+    values (c, auth.uid(), left(p_game, 30), left(p_title, 80), coalesce(p_teams, false), p_questions) on conflict do nothing;
+    if found then return c; end if;
+  end loop;
+end $$;
+
+-- Opens a room for any other kind of class game. The host's screen runs the game; the room keeps everyone in step.
+create or replace function public.live_open(p_kind text, p_title text, p_teams boolean default false, p_shared jsonb default null) returns text
+language plpgsql security definer set search_path = '' as $$
+declare c text;
+begin
+  if not public.can_host() then raise exception 'Only instructors can host' using errcode = '42501'; end if;
+  if p_kind is null or p_kind !~ '^[a-z-]{1,30}$' or p_kind = 'quiz' then raise exception 'Bad kind'; end if;
+  if length(p_shared::text) > 20000 then raise exception 'Too much to share'; end if;
+  delete from public.live_games where created_at < now() - interval '1 day' or host = auth.uid();
+  loop
+    c := lpad(floor(random() * 1000000)::int::text, 6, '0');
+    insert into public.live_games (code, host, kind, game, title, teams, shared, questions)
+    values (c, auth.uid(), p_kind, p_kind, left(p_title, 80), coalesce(p_teams, false), p_shared, '[]') on conflict do nothing;
+    if found then return c; end if;
+  end loop;
+end $$;
+
+-- The host sets the step, the phase and what the phones see, all at once. Every phone receives p_shared, so no secrets in it.
+create or replace function public.live_share(p_code text, p_n int, p_phase text, p_shared jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if length(p_shared::text) > 20000 then raise exception 'Too much to share'; end if;
+  update public.live_games set asked_at = case when p_n <> n then now() else asked_at end, n = p_n, phase = p_phase, shared = p_shared
+  where code = p_code and host = auth.uid() and kind <> 'quiz' and phase <> 'done';
+end $$;
+
+create or replace function public.live_role(p_code text, p_seat int, p_role text) returns void
+language sql security definer set search_path = '' as $$
+  update public.live_players p set role = left(p_role, 30) from public.live_games g
+  where g.code = p.code and p.code = p_code and p.seat = p_seat and g.host = auth.uid()
+$$;
+
+-- One move per player per step, while the step is open. True when it counted.
+create or replace function public.live_submit(p_code text, p_n int, p_value jsonb) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  if p_value is null or length(p_value::text) > 1000 then return false; end if;
+  insert into public.live_moves (code, n, user_id, value)
+  select g.code, g.n, p.user_id, p_value from public.live_games g join public.live_players p on p.code = g.code
+  where g.code = p_code and g.kind <> 'quiz' and g.phase = 'ask' and g.n = p_n and p.user_id = auth.uid() and not p.removed
+  on conflict do nothing;
+  return found;
+end $$;
+
+-- The host's own game, to load the questions or pick up again after closing the page.
+create or replace function public.live_hosting() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('code', code, 'kind', kind, 'title', title, 'questions', questions) from public.live_games
+  where host = auth.uid() and phase <> 'done' and created_at > now() - interval '6 hours'
+$$;
+
+-- Moves to a question, its answer, or the end. Asking for the same step twice changes nothing.
+create or replace function public.live_move(p_code text, p_n int, p_phase text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.live_games g set n = p_n, phase = p_phase,
+    asked_at = case when p_phase = 'ask' then now() + interval '4 seconds' else g.asked_at end
+  where g.code = p_code and g.host = auth.uid() and g.kind = 'quiz' and (
+    (p_phase = 'ask' and g.phase in ('lobby', 'reveal') and p_n = g.n + 1 and p_n < jsonb_array_length(g.questions))
+    or (p_phase = 'reveal' and g.phase = 'ask' and p_n = g.n)
+    or (p_phase = 'done' and g.phase <> 'done' and p_n = g.n));
+end $$;
+
+create or replace function public.live_remove(p_code text, p_seat int) returns void
+language sql security definer set search_path = '' as $$
+  update public.live_players p set removed = true from public.live_games g
+  where g.code = p.code and p.code = p_code and p.seat = p_seat and g.host = auth.uid()
+$$;
+
+-- Returns null when it worked, or why not: 'code', 'host', 'full', 'removed', 'name', or 'team' when a shift is needed.
+-- Joining again just updates the name and shift.
+create or replace function public.live_join(p_code text, p_name text, p_team text default null) returns text
+language plpgsql security definer set search_path = '' as $$
+declare nm text := left(btrim(regexp_replace(p_name, '\s+', ' ', 'g')), 16);
+begin
+  if not exists (select 1 from public.students where id = auth.uid()) then raise exception 'Sign in first' using errcode = '42501'; end if;
+  if nm is null or nm !~ '[[:alnum:]]' then return 'name'; end if;
+  if not exists (select 1 from public.live_games where code = p_code and phase <> 'done') then return 'code'; end if;
+  if exists (select 1 from public.live_games where code = p_code and host = auth.uid()) then return 'host'; end if;
+  if exists (select 1 from public.live_players where code = p_code and user_id = auth.uid() and removed) then return 'removed'; end if;
+  if not (select teams from public.live_games where code = p_code) then p_team := null;
+  elsif p_team is null or p_team not in ('A', 'B', 'C') then return 'team'; end if;
+  if (select count(*) from public.live_players where code = p_code) >= 200 then return 'full'; end if;
+  insert into public.live_players as p (code, user_id, name, team) values (p_code, auth.uid(), nm, p_team)
+  on conflict (code, user_id) do update set name = excluded.name, team = excluded.team;
+  return null;
+end $$;
+
+-- True when it counted. Only the first answer to the open question does.
+create or replace function public.live_answer(p_code text, p_n int, p_pick int) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare g public.live_games; ms numeric; ok boolean; st int;
+begin
+  select * into g from public.live_games where code = p_code and kind = 'quiz' and phase = 'ask' and n = p_n;
+  if not found or not exists (select 1 from public.live_players where code = p_code and user_id = auth.uid() and not removed) then return false; end if;
+  ms := extract(epoch from now() - g.asked_at) * 1000;
+  if ms < 0 or ms > 21000 then return false; end if;       -- a second of grace for a slow signal
+  if p_pick is null or p_pick not between 0 and jsonb_array_length(g.questions->p_n->'choices') - 1 then return false; end if;
+  ok := p_pick = (g.questions->p_n->>'answer')::int;
+  st := case when ok then 1 + coalesce((select streak from public.live_answers where code = p_code and user_id = auth.uid() and n = p_n - 1), 0) else 0 end;
+  insert into public.live_answers (code, n, user_id, pick, correct, streak, points)
+  values (p_code, p_n, auth.uid(), p_pick, ok, st,          -- same rule as round_points
+    case when ok then 500 + floor(500 - least(20000, ms) / 40 + 0.5)::int + 100 * least(5, st - 1) else 0 end)
+  on conflict do nothing;
+  return found;
+end $$;
+
+-- Shifts are rarely the same size, so a shift's score is the average of its players, not the sum.
+create or replace function public.live_teams(p_code text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_agg(to_jsonb(t) order by t.rank, t.team) from (
+    select team, count(*) players, round(avg(points))::int points, rank() over (order by round(avg(points)) desc) as rank
+    from (select p.team, p.user_id, coalesce(sum(x.points), 0) points
+      from public.live_players p left join public.live_answers x using (code, user_id)
+      where p.code = p_code and not p.removed and p.team is not null group by p.team, p.user_id) e
+    group by team) t
+$$;
+
+-- What a phone or the big screen should show right now. Null when the game is over and gone, or the caller isn't in it.
+create or replace function public.live_state(p_code text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare g public.live_games; me public.live_players; q jsonb; r jsonb; a public.live_answers;
+begin
+  select * into g from public.live_games where code = p_code;
+  if not found then return null; end if;
+  q := g.questions->g.n;
+  r := jsonb_build_object('phase', g.phase, 'n', g.n, 'total', jsonb_array_length(g.questions), 'title', g.title, 'kind', g.kind, 'shared', g.shared,
+    'teams', case when g.teams then coalesce(public.live_teams(p_code), '[]') end,
+    'opensIn', (extract(epoch from g.asked_at - now()) * 1000)::int,
+    'players', (select count(*) from public.live_players where code = p_code and not removed));
+
+  if g.host = auth.uid() then
+    return r || jsonb_build_object('host', true,
+      'answered', (select count(*) from public.live_answers x join public.live_players p using (code, user_id) where x.code = p_code and x.n = g.n and not p.removed),
+      'picks', case when g.phase = 'reveal' then (select jsonb_agg((select count(*) from public.live_answers x join public.live_players p using (code, user_id)
+          where x.code = p_code and x.n = g.n and x.pick = c and not p.removed) order by c)
+        from generate_series(0, jsonb_array_length(q->'choices') - 1) c) end,
+      'list', coalesce((select jsonb_agg(to_jsonb(t)) from (
+        select p.seat, p.name, p.team, p.role, (select m.value from public.live_moves m where m.code = p_code and m.n = g.n and m.user_id = p.user_id) as move, coalesce(sum(x.points), 0)::int points, rank() over (order by coalesce(sum(x.points), 0) desc) as rank
+        from public.live_players p left join public.live_answers x using (code, user_id)
+        where p.code = p_code and not p.removed group by p.seat, p.name, p.team, p.role, p.user_id order by points desc, p.seat) t), '[]'),
+      'missed', case when g.phase = 'done' then (select jsonb_agg(jsonb_build_object('n', i,
+          'right', (select count(*) from public.live_answers x where x.code = p_code and x.n = i and x.correct)) order by i)
+        from generate_series(0, g.n) i) end);
+  end if;
+
+  select * into me from public.live_players where code = p_code and user_id = auth.uid();
+  if not found then return null; end if;
+  if me.removed then return jsonb_build_object('phase', 'removed'); end if;
+  select * into a from public.live_answers where code = p_code and n = g.n and user_id = auth.uid();
+  return r || jsonb_build_object('host', false, 'name', me.name, 'team', me.team, 'role', me.role,
+      'move', (select value from public.live_moves where code = p_code and n = g.n and user_id = auth.uid()), 'choices', case when g.phase in ('ask', 'reveal') then q->'choices' end, 'pick', a.pick)
+    || case when g.phase in ('reveal', 'done') then (
+      select jsonb_build_object('points', t.points, 'rank', t.rank) from (
+        select p.user_id, coalesce(sum(x.points), 0)::int points, rank() over (order by coalesce(sum(x.points), 0) desc) as rank
+        from public.live_players p left join public.live_answers x using (code, user_id)
+        where p.code = p_code and not p.removed group by p.user_id) t where t.user_id = auth.uid()) else '{}' end
+    || case when g.phase = 'reveal' then jsonb_build_object('answer', q->'answer', 'gained', coalesce(a.points, 0), 'streak', coalesce(a.streak, 0)) else '{}' end;
+end $$;
+
 -- ---------------------------------------------------------------- used by the instructor dashboard
 
 create or replace function public.admin_overview() returns jsonb
@@ -521,14 +761,17 @@ $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['my_email()','is_instructor()','require_instructor()','clean_time(double precision)','sync(jsonb)','my_progress()',
+  foreach f in array array['can_host()','live_open(text,text,boolean,jsonb)','live_share(text,int,text,jsonb)','live_role(text,int,text)','live_submit(text,int,jsonb)','live_teams(text)','live_start(text,text,jsonb,boolean)','live_hosting()','live_move(text,int,text)','live_remove(text,int)',
+    'live_join(text,text,text)','live_answer(text,int,int)','live_state(text)','my_email()','is_instructor()','require_instructor()','clean_time(double precision)','sync(jsonb)','my_progress()',
     'round_points(jsonb)','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)','my_quiz(text)','admin_quiz()','admin_open_quiz(text,boolean)',
     'delete_my_account()','admin_overview()','admin_topics(text)','admin_student(uuid)','admin_add_access(text[],text,timestamptz,text)',
     'admin_remove_access(text)','admin_handle_message(bigint,boolean)','admin_set_questions(jsonb)','idle_subscribers()','mark_reminded(uuid)',
     'set_subscription(uuid,text,text,timestamptz,boolean,timestamptz)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['is_instructor()','sync(jsonb)','my_progress()','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)','admin_quiz()','admin_open_quiz(text,boolean)','delete_my_account()','admin_overview()','admin_topics(text)',
+  foreach f in array array['live_open(text,text,boolean,jsonb)','live_share(text,int,text,jsonb)','live_role(text,int,text)','live_submit(text,int,jsonb)',
+    'live_start(text,text,jsonb,boolean)','live_hosting()','live_move(text,int,text)','live_remove(text,int)','live_join(text,text,text)',
+    'live_answer(text,int,int)','live_state(text)','is_instructor()','sync(jsonb)','my_progress()','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)','admin_quiz()','admin_open_quiz(text,boolean)','delete_my_account()','admin_overview()','admin_topics(text)',
     'admin_student(uuid)','admin_add_access(text[],text,timestamptz,text)','admin_remove_access(text)','admin_handle_message(bigint,boolean)','admin_set_questions(jsonb)'] loop
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;

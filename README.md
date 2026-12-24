@@ -42,10 +42,18 @@ before the round ends. Missed case-study questions come back with their case sto
 
 EMTs and Advanced EMTs on the free access list take 20 questions before they use the app and 20 matched ones after. The pairs
 are in the question bank's `refresher/quiz-pairs.json`; `scripts/build-bank.js` packs them once all 48 questions are approved, and until then
-the quiz stays hidden. While a student is between quizzes, those questions are kept out of practice and the review games.
+the quiz stays hidden. While a student is between quizzes, those questions are kept out of practice, the review games and any class game.
 The instructor opens the second quiz for each group on the dashboard's Class quiz tab. Which version comes first is shared out
 evenly within each group and level, so one version being harder doesn't skew the result. The first try counts, and
 "Reset my progress" keeps quiz results.
+
+## Class games
+
+An instructor opens the app in a browser on a computer, picks Class game on the home screen, chooses any listed game and projects it.
+Students sign in on their phones and join with the six-digit code. The big screen shows the question; the phones are the answer pads.
+Teams are the three shifts, A, B and C; a shift's score is its players' average, so a small shift isn't at a disadvantage.
+Hosting is limited to the `instructors` table by `can_host()`. The database holds the answers and does the timing, and phones ask it
+for news about once a second, so 40 players make roughly 40 small requests a second. Class points don't go on the high score boards.
 
 ## Games
 
