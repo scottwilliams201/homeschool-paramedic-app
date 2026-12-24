@@ -1,0 +1,5 @@
+# Both functions check their own secret header, so they accept calls without a student login.
+[functions.subscriptions]
+verify_jwt = false
+[functions.idle-reminders]
+verify_jwt = false

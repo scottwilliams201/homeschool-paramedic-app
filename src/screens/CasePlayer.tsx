@@ -6,12 +6,13 @@ import { Case, Question } from '../bank';
 import { isCorrect } from '../model';
 import { useStore } from '../store';
 import { ItemView, Answer, blankAnswer, isComplete, typeHint, Strip, describe, key } from '../ItemView';
-import { reportQuestion } from '../requests';
+import { useFeedback } from '../Feedback';
 
 interface Done { q: Question; a: Answer; ok: boolean; phase: string }
 
 export function CasePlayer({ c, close }: { c: Case; close: () => void }) {
   const { record, recordCase } = useStore();
+  const feedback = useFeedback();
   const [phase, setPhase] = useState(0);          // furthest phase reached
   const [view, setView] = useState(0);            // phase whose case text is shown
   const [item, setItem] = useState(0);
@@ -31,8 +32,8 @@ export function CasePlayer({ c, close }: { c: Case; close: () => void }) {
     let ph = phase, it = item + 1;
     while (ph < c.phases.length && it >= c.phases[ph].items.length) { ph++; it = 0; }
     if (ph >= c.phases.length) {
-      done.current.forEach(d => record(d.q.id, d.ok));
-      recordCase(c.id, done.current.filter(d => d.ok).length / done.current.length);
+      done.current.forEach(d => record(d.q, d.ok));
+      recordCase(c, done.current.filter(d => d.ok).length / done.current.length);
       setReview(done.current); return;
     }
     if (ph !== phase) { setPhase(ph); setView(ph); setInfoOpen(true); }
@@ -66,7 +67,7 @@ export function CasePlayer({ c, close }: { c: Case; close: () => void }) {
             {describe(d.q, key(d.q).sel, key(d.q).ord).map((l, i) => <T key={i} small>{l}</T>)}
             <Text style={s.lbl}>Why</Text>
             <T small>{d.q.rationale}</T>
-            <Btn kind="link" title="Report this question" onPress={() => reportQuestion(d.q.id, d.q.stem)} />
+            <Btn kind="link" title="Report this question" onPress={() => feedback({ kind: 'report', id: d.q.id, stem: d.q.stem })} />
           </Card>
         ))}
         <Btn title="Back to case studies" onPress={close} style={{ marginTop: 16 }} />

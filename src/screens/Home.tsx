@@ -3,14 +3,18 @@ import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
 import { C, AREAS, SHORT } from '../theme';
 import { Screen, H1, H2, T, Btn, Card, Bar, Row, pct } from '../ui';
 import { areaStat, readiness, topicStat, READY } from '../model';
-import { TOPICS, QUESTIONS } from '../bank';
+import { TOPICS, QUESTIONS, REFRESHER } from '../bank';
 import { useStore } from '../store';
 import { TopicRow, Nav } from '../TopicRow';
+import { useAccount } from '../account';
+import { useFeedback } from '../Feedback';
 
 export const INTRO = 'Study at your own pace, on your own schedule. Homeschool Paramedic works like a personal tutor: it learns which topics you have down and which ones are tripping you up, then gives you the questions and instructor videos you need next. If a topic still doesn’t click, request a video and your instructor will make it.';
 
-export function Home({ nav, startSmart, startDiag, startArea, openCases, openRequest }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void }) {
+export function Home({ nav, startSmart, startDiag, startArea, openCases, openRequest, signIn }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void; signIn: () => void }) {
   const { log, caseLog } = useStore();
+  const { enabled, user, freeAccess } = useAccount();
+  const feedback = useFeedback();
   const any = Object.keys(log).length > 0;
   const r = useMemo(() => readiness(log, caseLog), [log, caseLog]);
   const weak = useMemo(() => TOPICS.map(t => ({ ...t, ...topicStat(log, t.name) })).filter(t => t.a > 0 && t.st !== 'strong').sort((a, b) => a.m - b.m).slice(0, 5), [log]);
@@ -31,10 +35,24 @@ export function Home({ nav, startSmart, startDiag, startArea, openCases, openReq
           <T style={{ marginTop: 6 }}>{INTRO}</T>
         </Card>
       )}
-      <H1>{any ? 'Here’s where you stand.' : 'Find your weak spots before the registry exam does.'}</H1>
+      <H1>{any ? 'Here’s where you stand.' : REFRESHER ? 'Find your weak spots.' : 'Find your weak spots before the registry exam does.'}</H1>
       <T mute>{any ? 'Your tutor picks your next questions from your weakest and untested topics.' : 'Start with the free 20-question diagnostic. It covers all five exam areas and shows where to study first.'}</T>
 
-      {r.unlocked ? (
+      {enabled && !user && (
+        <Card>
+          <T>Sign in to save your progress and keep it when you change phones.</T>
+          <Btn kind="sec" title="Sign in or create an account" onPress={signIn} style={{ marginTop: 10 }} />
+        </Card>
+      )}
+      {freeAccess && (
+        <Card>
+          <H2>You’re helping test the app</H2>
+          <T mute>Something confusing, wrong or missing? Say so, and be blunt.</T>
+          <Btn kind="sec" title="Send feedback" onPress={() => feedback({ kind: 'feedback' })} style={{ marginTop: 10 }} />
+        </Card>
+      )}
+
+      {REFRESHER ? null : r.unlocked ? (
         <Card style={{ borderColor: ready ? C.ok : C.blue }}>
           <Text style={s.kicker}>Ready to test</Text>
           <Row style={{ alignItems: 'flex-end' }}>

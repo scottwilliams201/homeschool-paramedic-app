@@ -16,7 +16,10 @@ import { Settings } from './src/screens/Settings';
 import { Quiz, Session, Result } from './src/screens/Quiz';
 import { Results } from './src/screens/Results';
 import { Paywall } from './src/screens/Paywall';
-import { Cases, FREE_CASE } from './src/screens/Cases';
+import { Cases, freeCase } from './src/screens/Cases';
+import { SignIn, Profile } from './src/screens/SignIn';
+import { AccountProvider, useAccount } from './src/account';
+import { FeedbackProvider } from './src/Feedback';
 import { CasePlayer } from './src/screens/CasePlayer';
 import { Case } from './src/bank';
 
@@ -29,8 +32,19 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'settings', label: 'Settings', icon: '⚙' },
 ];
 
-function Main() {
-  const { ready, log, setDiagnosticDone } = useStore();
+// Asks a new student to sign in once; after that it is up to them.
+function Gate() {
+  const { ready } = useStore();
+  const { enabled, loading, user, needsProfile, level } = useAccount();
+  const [ask, setAsk] = useState(true);
+  if (!ready || loading) return <View style={[s.fill, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={C.blue2} /></View>;
+  if (enabled && !user && ask) return <SignIn close={() => setAsk(false)} />;
+  if (needsProfile) return <Profile />;
+  return <Main key={level} signIn={() => setAsk(true)} />;
+}
+
+function Main({ signIn }: { signIn: () => void }) {
+  const { log, setDiagnosticDone } = useStore();
   const { pro } = usePurchases();
   const ins = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>('home');
@@ -53,8 +67,7 @@ function Main() {
   const smart = () => start(pick(log, 10), 'Smart practice');
   const diag = () => start(diagnostic(log, CONFIG.freeDiagnosticSize), 'Diagnostic', 'diag');
 
-  if (!ready) return <View style={[s.fill, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={C.blue2} /></View>;
-  if (paywall) return <Paywall close={() => setPaywall(false)} />;
+  if (paywall) return <Paywall close={() => setPaywall(false)} signIn={signIn} />;
   if (kase) return <CasePlayer key={kase.id} c={kase} close={() => { setKase(null); setTab('cases'); }} />;
   if (session && !results) return (
     <Quiz key={session.label + session.qs[0]?.id} session={session} needPro={needPro} onRequest={nav.request}
@@ -68,12 +81,12 @@ function Main() {
   return (
     <View style={s.fill}>
       <View style={s.fill}>
-        {tab === 'home' && <Home nav={nav} startSmart={smart} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} openRequest={() => { setReqTopic(undefined); setTab('request'); }} />}
-        {tab === 'cases' && <Cases pro={pro} open={c => { if (c.id === FREE_CASE || needPro()) setKase(c); }} />}
+        {tab === 'home' && <Home nav={nav} startSmart={smart} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} openRequest={() => { setReqTopic(undefined); setTab('request'); }} signIn={signIn} />}
+        {tab === 'cases' && <Cases pro={pro} open={c => { if (c.id === freeCase() || needPro()) setKase(c); }} />}
         {tab === 'topics' && <Topics nav={nav} />}
         {tab === 'videos' && <Videos nav={nav} openRequest={() => { setReqTopic(undefined); setTab('request'); }} />}
         {tab === 'request' && <Request preset={reqTopic} />}
-        {tab === 'settings' && <Settings upgrade={() => setPaywall(true)} />}
+        {tab === 'settings' && <Settings upgrade={() => setPaywall(true)} signIn={signIn} />}
       </View>
       <View style={[s.tabs, { paddingBottom: Math.max(ins.bottom, 8) }]} accessibilityRole="tablist">
         {TABS.map(t => (
@@ -91,10 +104,14 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StoreProvider>
-        <PurchasesProvider>
-          <StatusBar style="light" />
-          <Main />
-        </PurchasesProvider>
+        <AccountProvider>
+          <PurchasesProvider>
+            <FeedbackProvider>
+              <StatusBar style="light" />
+              <Gate />
+            </FeedbackProvider>
+          </PurchasesProvider>
+        </AccountProvider>
       </StoreProvider>
     </SafeAreaProvider>
   );
