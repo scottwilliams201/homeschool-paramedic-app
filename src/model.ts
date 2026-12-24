@@ -57,6 +57,16 @@ export function diagnostic(log: Log, size = 20): Question[] {
   return shuffle(out);
 }
 
+// My Misses: a question goes on the list when it's answered wrong and comes off after this many right answers in a row.
+// Worked out from the log, so it follows the student to a new phone. The log keeps the last 5 answers, which is enough.
+export const GOT_IT = 2;
+export function rightInARow(L: number[] = []) { let n = 0; while (n < L.length && L[L.length - 1 - n]) n++; return n; }
+export const isMiss = (L: number[] = []) => L.includes(0) && rightInARow(L) < GOT_IT;
+export const misses = (log: Log) => ITEMS.filter(q => isMiss(log[q.id]));
+// Questions still missed on the last try come before ones that need just one more right answer.
+export const pickMisses = (log: Log, n: number) =>
+  shuffle(misses(log)).sort((a, b) => rightInARow(log[a.id]) - rightInARow(log[b.id])).slice(0, n);
+
 // sel holds: single/ecg [choice]; multi chosen choices; dragdrop option index per slot (-1 empty); matrix column per row (-1 empty).
 export function isCorrect(q: Question, sel: number[], order: number[] | null): boolean {
   if (q.type === 'dragdrop') return !!q.slots && q.slots.every((sl, k) => sel[k] === sl.answer);

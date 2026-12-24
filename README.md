@@ -32,6 +32,21 @@ Set up a new Supabase project:
 EMT and Advanced EMT students get the items marked `track: refresher` once those are in the bank (`scripts/build-bank.js`
 reads the main `refresher/` files). Until then they see the paramedic questions.
 
+## My Misses
+
+A question goes on the list when it's answered wrong and comes off after two right answers in a row (`GOT_IT` in `src/model.ts`).
+The list is worked out from the answer log, so nothing extra is stored. In a My Misses round, a question missed again comes back
+before the round ends. Missed case-study questions come back with their case story. Timed games don't count.
+
+## Class quiz (before and after)
+
+EMTs and Advanced EMTs on the free access list take 20 questions before they use the app and 20 matched ones after. The pairs
+are in the question bank's `refresher/quiz-pairs.json`; `scripts/build-bank.js` packs them once all 48 questions are approved, and until then
+the quiz stays hidden. While a student is between quizzes, those questions are kept out of practice and the review games.
+The instructor opens the second quiz for each group on the dashboard's Class quiz tab. Which version comes first is shared out
+evenly within each group and level, so one version being harder doesn't skew the result. The first try counts, and
+"Reset my progress" keeps quiz results.
+
 ## Games
 
 Timed games on the home screen: ten questions, 20 seconds each. `src/games/engine.ts` holds the rules and says what a game needs,

@@ -15,7 +15,7 @@ import { LevelPicker } from './SignIn';
 export function Settings({ upgrade, signIn }: { upgrade: () => void; signIn: () => void }) {
   const { reset } = useStore();
   const { pro, restore, busy } = usePurchases();
-  const { enabled, user, name, level, levelLocked, freeAccess, group, saveProfile, signOut, deleteAccount } = useAccount();
+  const { enabled, user, name, level, levelLocked, freeAccess, group, saveProfile, signOut, deleteAccount, classQuiz } = useAccount();
   const feedback = useFeedback();
   const [working, setWorking] = useState(false);
   const leave = async (f: () => Promise<string | null>) => { setWorking(true); const e = await f(); setWorking(false); if (e) say('Not yet', e); };
@@ -62,7 +62,7 @@ export function Settings({ upgrade, signIn }: { upgrade: () => void; signIn: () 
         <H2>Progress</H2>
         <T mute>{user ? 'Your answers and scores are saved to your account.' : 'Your answers and scores are stored only on this phone.'}</T>
         <Btn kind="sec" title="Reset my progress" style={{ marginTop: 10 }} onPress={() =>
-          confirm('Reset progress?', `This erases every answer and score ${user ? 'in your account' : 'on this phone'}. It cannot be undone.`, 'Reset', reset)} />
+          confirm('Reset progress?', `This erases every answer and score ${user ? 'in your account' : 'on this phone'}. It cannot be undone.${classQuiz?.before ? ' Your class quiz results are kept.' : ''}`, 'Reset', reset)} />
       </Card>
       <Card>
         <H2>About</H2>

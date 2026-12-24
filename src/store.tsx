@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Log, CaseLog } from './model';
-import { Case, Level, Question } from './bank';
+import { Case, Form, Level, Question } from './bank';
 import { CONFIG } from './config';
 import { Hit, tally } from './games/engine';
 
@@ -10,6 +10,10 @@ export interface Req { at: number; note?: string }
 
 export interface GameRound { id: string; game: string; at: number; hits: Hit[] }
 
+// One finished class quiz. pick is the choice the student made, for going over the answers later.
+export type Stage = 'before' | 'after';
+export interface QuizTaken { id: string; stage: Stage; form: Form; level: Level; at: number; answers: { q: string; area: string; pick: number; ok: boolean }[] }
+
 // Things that happened on this phone and have not reached the server yet. Kept across restarts,
 // so studying works without a signal and catches up later.
 export interface Outbox {
@@ -17,10 +21,11 @@ export interface Outbox {
   cases: { id: string; c: string; title: string; score: number; at: number }[];
   messages: { id: string; kind: 'request' | 'report' | 'feedback'; subject: string; body: string; at: number }[];
   rounds: GameRound[];
+  quizzes: QuizTaken[];
   profile: { name?: string; level?: Level };
   reset: string | null; // id of a "reset my progress" the server has not heard about
 }
-const emptyOutbox = (): Outbox => ({ answers: [], cases: [], messages: [], rounds: [], profile: {}, reset: null });
+const emptyOutbox = (): Outbox => ({ answers: [], cases: [], messages: [], rounds: [], quizzes: [], profile: {}, reset: null });
 
 export interface Progress { log: Log; cases: CaseLog; requests: Record<string, Req>; diagnostic: boolean; bests?: Record<string, number> }
 
@@ -94,7 +99,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const o = outbox.current;
     const without = <T extends { id: string }>(all: T[], gone: T[]) => { const ids = new Set(gone.map(x => x.id)); return all.filter(x => !ids.has(x.id)); };
     outbox.current = {
-      answers: without(o.answers, sent.answers), cases: without(o.cases, sent.cases), messages: without(o.messages, sent.messages), rounds: without(o.rounds, sent.rounds),
+      answers: without(o.answers, sent.answers), cases: without(o.cases, sent.cases), messages: without(o.messages, sent.messages), rounds: without(o.rounds, sent.rounds), quizzes: without(o.quizzes, sent.quizzes),
       profile: {
         ...(o.profile.name !== sent.profile.name ? { name: o.profile.name } : {}),
         ...(o.profile.level !== sent.profile.level ? { level: o.profile.level } : {}),

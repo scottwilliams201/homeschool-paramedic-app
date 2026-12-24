@@ -1,36 +1,38 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { C, SHORT } from '../theme';
 import { Screen, T, Btn, Pill, Row } from '../ui';
-import { Question } from '../bank';
-import { isCorrect } from '../model';
+import { caseOf, Question } from '../bank';
+import { GOT_IT, isCorrect, isMiss, rightInARow } from '../model';
 import { useStore } from '../store';
 import { useFeedback } from '../Feedback';
-import { Strip } from '../ItemView';
+import { blankAnswer, describe, isComplete, ItemView, key, Strip } from '../ItemView';
 
-export interface Session { qs: Question[]; label: string; kind: 'diag' | 'practice' }
+export interface Session { qs: Question[]; label: string; kind: 'diag' | 'practice' | 'misses' }
 export interface Result { q: Question; ok: boolean }
 
-const KIND: Record<string, string> = { multi: 'Select all that apply', order: 'Put in order', ecg: 'ECG strip' };
+const KIND: Record<string, string> = { multi: 'Select all that apply', order: 'Put in order', ecg: 'ECG strip', dragdrop: 'Drag and drop', matrix: 'Options box' };
 const L = 'ABCDEF';
 
 export function Quiz({ session, onDone, onRequest, needPro }: { session: Session; onDone: (r: Result[]) => void; onRequest: (t: string) => void; needPro: () => boolean }) {
-  const { record, videos, reqs } = useStore();
+  const { log, record, videos, reqs } = useStore();
   const feedback = useFeedback();
   const [i, setI] = useState(0);
-  const [sel, setSel] = useState<number[]>([]);
-  const [ord, setOrd] = useState<number[] | null>(null);
+  const [qs, setQs] = useState(session.qs);       // grows in My Misses: a question missed again goes to the back of the line
+  const [sel, setSel] = useState<number[]>(() => blankAnswer(qs[0]).sel);
+  const [ord, setOrd] = useState<number[] | null>(() => blankAnswer(qs[0]).ord);
+  const [storyOpen, setStoryOpen] = useState(true);
   const [done, setDone] = useState(false);
   const [ok, setOk] = useState(false);
   const res = useRef<Result[]>([]);
-  const q = session.qs[i];
-
-  useEffect(() => { setSel([]); setOrd(q.type === 'order' ? q.choices.map((_, k) => k) : null); setDone(false); }, [i]);
+  const q = qs[i];
+  const story = caseOf(q.id);
 
   const grade = (s: number[], o: number[] | null) => {
     const good = isCorrect(q, s, o);
     setOk(good); setDone(true); record(q, good); res.current.push({ q, ok: good });
+    if (!good && session.kind === 'misses') setQs(all => [...all, q]);
   };
   const tap = (k: number) => {
     if (done) return;
@@ -39,8 +41,9 @@ export function Quiz({ session, onDone, onRequest, needPro }: { session: Session
   };
   const move = (p: number, d: number) => setOrd(o => { if (!o) return o; const n = [...o]; [n[p], n[p + d]] = [n[p + d], n[p]]; return n; });
   const next = () => {
-    if (i + 1 < session.qs.length) setI(i + 1);
-    else onDone(res.current);
+    if (i + 1 >= qs.length) { onDone(res.current); return; }
+    const a = blankAnswer(qs[i + 1]);
+    setI(i + 1); setSel(a.sel); setOrd(a.ord); setDone(false); setStoryOpen(true);
   };
   const v = videos[q.topic];
   const right = (k: number) => q.type === 'multi' ? !!q.answers?.includes(k) : k === q.answer;
@@ -48,14 +51,28 @@ export function Quiz({ session, onDone, onRequest, needPro }: { session: Session
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Screen key={i}>
-        <View style={s.prog}><View style={[s.progFill, { width: `${(i / session.qs.length) * 100}%` }]} /></View>
+        <View style={s.prog}><View style={[s.progFill, { width: `${(i / qs.length) * 100}%` }]} /></View>
         <Row style={{ gap: 6, marginBottom: 12 }}>
-          <Pill text={`${i + 1} of ${session.qs.length}`} />
+          <Pill text={`${i + 1} of ${qs.length}`} />
           {KIND[q.type] && <Pill text={KIND[q.type]} color={C.warn} />}
           <Pill text={SHORT[q.area]} />
           <Pill text={q.topic} />
           <Pill text={['', 'Easy', 'Moderate', 'Hard'][q.difficulty]} />
         </Row>
+        {story && (
+          <View style={[s.fb, { marginTop: 0, marginBottom: 14 }]}>
+            <Pressable onPress={() => setStoryOpen(!storyOpen)} accessibilityRole="button" accessibilityState={{ expanded: storyOpen }}>
+              <Text style={s.story}>{storyOpen ? '▾' : '▸'} From the case: {story.c.title}</Text>
+            </Pressable>
+            {storyOpen && story.c.phases.slice(0, story.phase + 1).map(p => (
+              <View key={p.name} style={{ marginTop: 8 }}>
+                <T small mute>{p.name}</T>
+                <T>{p.info}</T>
+                {p.image !== q.image && <Strip id={p.image} />}
+              </View>
+            ))}
+          </View>
+        )}
         <Text style={s.stem}>{q.stem}</Text>
 
         <Strip id={q.image} />
@@ -84,6 +101,19 @@ export function Quiz({ session, onDone, onRequest, needPro }: { session: Session
             )}
             {!done && <Btn title="Check order" onPress={() => grade([], ord)} style={{ marginTop: 10 }} />}
           </View>
+        ) : q.type === 'dragdrop' || q.type === 'matrix' ? (
+          done ? (
+            <View style={s.fb}>
+              {!ok && <><Text style={s.story}>Your answer</Text>{describe(q, sel, null).map(l => <T key={l}>{l}</T>)}</>}
+              <Text style={[s.story, !ok && { marginTop: 10 }]}>Correct answer</Text>
+              {describe(q, key(q).sel, null).map(l => <T key={l}>{l}</T>)}
+            </View>
+          ) : (
+            <View>
+              <ItemView q={q} a={{ sel, ord: null }} set={a => setSel(a.sel)} />
+              <Btn title="Check answer" disabled={!isComplete(q, { sel, ord: null })} onPress={() => grade(sel, null)} style={{ marginTop: 10 }} />
+            </View>
+          )
         ) : (
           <View>
             {q.choices.map((c, k) => {
@@ -107,6 +137,8 @@ export function Quiz({ session, onDone, onRequest, needPro }: { session: Session
           <View style={s.fb}>
             <Text style={[s.fbH, { color: ok ? C.ok : C.bad }]}>{ok ? 'Correct.' : 'Not quite.'}</Text>
             <T style={{ marginTop: 4 }}>{q.rationale}</T>
+            {session.kind === 'misses' && <T style={{ marginTop: 10, fontWeight: '700' }}>{!ok ? 'You’ll see this one again before you finish.'
+              : isMiss(log[q.id]) ? `${rightInARow(log[q.id])} of ${GOT_IT} right in a row. Get it right again next time and it’s off your list.` : 'Got it. That one is off your list.'}</T>}
             {!ok && (
               <View style={s.vid}>
                 {v ? <Btn title={`Watch: ${v.title || q.topic}`} onPress={() => { if (needPro()) WebBrowser.openBrowserAsync(v.url); }} />
@@ -122,7 +154,7 @@ export function Quiz({ session, onDone, onRequest, needPro }: { session: Session
 
         <Row style={{ justifyContent: 'space-between', marginTop: 18 }}>
           <Btn kind="sec" title="End session" onPress={() => onDone(res.current)} />
-          {done && <Btn title={i + 1 < session.qs.length ? 'Next question' : 'See results'} onPress={next} />}
+          {done && <Btn title={i + 1 < qs.length ? 'Next question' : 'See results'} onPress={next} />}
         </Row>
       </Screen>
     </View>
@@ -142,5 +174,6 @@ const s = StyleSheet.create({
   mv: { minHeight: 44, paddingHorizontal: 12 },
   fb: { backgroundColor: C.panel, borderRadius: 12, padding: 16, marginTop: 14 },
   fbH: { color: C.ink, fontSize: 20, fontWeight: '800' },
+  story: { color: C.silver, fontWeight: '700', fontSize: 15, minHeight: 24 },
   vid: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.line, gap: 8 },
 });

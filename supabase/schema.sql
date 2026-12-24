@@ -86,6 +86,27 @@ create table if not exists public.game_rounds (
 );
 create index if not exists game_rounds_time on public.game_rounds (game, played_at);
 
+-- The class quiz: a 20-question quiz before using the app and a matched one after. Which version a student gets first
+-- is shared out evenly within the class, so a difference in difficulty between the two versions cancels out.
+alter table public.students add column if not exists quiz_first text check (quiz_first in ('A', 'B'));
+create table if not exists public.quiz_results (
+  user_id    uuid not null references public.students(id) on delete cascade,
+  stage      text not null check (stage in ('before', 'after')),
+  form       text not null check (form in ('A', 'B')),
+  level      text not null check (level in ('EMT', 'AEMT')),
+  group_name text,                               -- the class at the time, so results outlive the free access list
+  correct    int not null,
+  total      int not null,
+  answers    jsonb not null,                     -- [{q, area, pick, ok}]
+  done_at    timestamptz not null,
+  primary key (user_id, stage)                   -- the first try counts
+);
+-- Classes whose second quiz is open.
+create table if not exists public.quiz_groups (
+  group_name text primary key,
+  opened_at  timestamptz not null default now()
+);
+
 create table if not exists public.messages (
   id         bigint generated always as identity primary key,
   user_id    uuid not null references public.students(id) on delete cascade,
@@ -106,7 +127,7 @@ create table if not exists public.question_index (
 do $$
 declare t text;
 begin
-  foreach t in array array['instructors','free_access','students','subscriptions','answers','case_results','messages','game_rounds','question_index'] loop
+  foreach t in array array['instructors','free_access','students','subscriptions','answers','case_results','messages','game_rounds','quiz_results','quiz_groups','question_index'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from public, anon, authenticated', t);
   end loop;
@@ -154,15 +175,23 @@ end $$;
 
 -- ---------------------------------------------------------------- used by the app
 
+-- One of the caller's own class quizzes, in the shape the app keeps it. Null when not taken.
+create or replace function public.my_quiz(p_stage text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('form', form, 'level', level, 'at', (extract(epoch from done_at) * 1000)::bigint, 'answers', answers)
+  from public.quiz_results where user_id = auth.uid() and stage = p_stage
+$$;
+
 -- One call does it all: updates the student's row, stores anything new, and says whether access is free.
 create or replace function public.sync(p jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare uid uuid := auth.uid(); mail text := public.my_email(); fa public.free_access;
+declare uid uuid := auth.uid(); mail text := public.my_email(); fa public.free_access; me public.students;
 begin
   if uid is null or mail is null then raise exception 'Sign in first' using errcode = '42501'; end if;
   if jsonb_array_length(coalesce(p->'answers', '[]')) > 500 or jsonb_array_length(coalesce(p->'cases', '[]')) > 500
      or jsonb_array_length(coalesce(p->'messages', '[]')) > 100
-     or jsonb_array_length(coalesce(p->'rounds', '[]')) > 100 then raise exception 'Batch too large'; end if;
+     or jsonb_array_length(coalesce(p->'rounds', '[]')) > 100
+     or jsonb_array_length(coalesce(p->'quizzes', '[]')) > 4 then raise exception 'Batch too large'; end if;
 
   insert into public.students as s (id, email, name, platform, level)
   values (uid, mail, left(btrim(coalesce(p->>'name', '')), 80), left(p->>'platform', 20), coalesce(p->>'level', 'Paramedic'))
@@ -212,8 +241,30 @@ begin
   select * into fa from public.free_access f where f.email = mail and (f.expires_at is null or f.expires_at > now());
   -- A level set on the free access list wins, so a whole class gets the right questions.
   if fa.level is not null then update public.students set level = fa.level where id = uid; end if;
+
+  insert into public.quiz_results (user_id, stage, form, level, group_name, correct, total, answers, done_at)
+  select uid, x.stage, x.form, x.level, fa.group_name, a.correct, a.total, a.answers, public.clean_time(x.at)
+  from jsonb_to_recordset(coalesce(p->'quizzes', '[]')) as x(stage text, form text, level text, at double precision, answers jsonb),
+    lateral (select count(*) filter (where y.ok) correct, count(*) total,
+        jsonb_agg(jsonb_build_object('q', left(y.q, 60), 'area', left(y.area, 80), 'pick', y.pick, 'ok', coalesce(y.ok, false)) order by y.n) answers
+      from rows from (jsonb_to_recordset(x.answers) as (q text, area text, pick int, ok boolean)) with ordinality as y(q, area, pick, ok, n) where y.n <= 60) a
+  where a.total > 0
+  on conflict do nothing;
+
+  select * into me from public.students where id = uid;
+  if fa.email is not null and me.quiz_first is null and me.level in ('EMT', 'AEMT') then
+    perform pg_advisory_xact_lock(hashtext('quiz:' || fa.group_name));   -- a whole class can sign in at once
+    update public.students set quiz_first = (
+      select case when count(*) filter (where s.quiz_first = 'A') <= count(*) filter (where s.quiz_first = 'B') then 'A' else 'B' end
+      from public.students s join public.free_access f on f.email = s.email where f.group_name = fa.group_name and s.level = me.level)
+    where id = uid returning * into me;
+  end if;
+
   return jsonb_build_object('free', fa.email is not null or public.is_instructor(), 'instructor', public.is_instructor(), 'group', fa.group_name,
-    'level', (select level from public.students where id = uid), 'levelLocked', fa.level is not null,
+    'level', me.level, 'levelLocked', fa.level is not null,
+    'quiz', case when fa.email is not null then jsonb_build_object('first', me.quiz_first,
+      'open', exists (select 1 from public.quiz_groups g where g.group_name = fa.group_name),
+      'before', public.my_quiz('before'), 'after', public.my_quiz('after')) end,
     'expires', (extract(epoch from fa.expires_at) * 1000)::bigint);
 end $$;
 
@@ -359,6 +410,35 @@ begin
       select game, count(*) rounds, max(points) best, max(played_at) as last from public.game_rounds where user_id = sid group by game) t), '[]'));
 end $$;
 
+-- Everyone in a class at EMT or Advanced EMT level, with both quizzes and how much they practiced before and between them.
+create or replace function public.admin_quiz() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.require_instructor();
+  return jsonb_build_object(
+    'open', coalesce((select jsonb_object_agg(group_name, opened_at) from public.quiz_groups), '{}'),
+    'rows', coalesce((select jsonb_agg(to_jsonb(r) order by lower(coalesce(nullif(r.name, ''), r.email))) from (
+      select s.id, s.name, s.email, coalesce(b.level, s.level) as level, coalesce(b.group_name, a.group_name, f.group_name) as "group",
+        to_jsonb(b) - 'user_id' as before, to_jsonb(a) - 'user_id' as after,
+        (select count(*) from public.answers x where x.user_id = s.id and x.answered_at < b.done_at) as practiced_before,
+        (select count(*) from public.answers x where x.user_id = s.id and x.answered_at >= b.done_at
+          and x.answered_at < coalesce(a.done_at, 'infinity')) as practiced
+      from public.students s
+      left join public.free_access f on f.email = s.email
+      left join public.quiz_results b on b.user_id = s.id and b.stage = 'before'
+      left join public.quiz_results a on a.user_id = s.id and a.stage = 'after'
+      where (b.user_id is not null or a.user_id is not null or (f.email is not null and s.level in ('EMT', 'AEMT')))
+        and not exists (select 1 from public.instructors i where i.email = s.email)) r), '[]'));
+end $$;
+
+create or replace function public.admin_open_quiz(grp text, is_open boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.require_instructor();
+  if is_open then insert into public.quiz_groups (group_name) values (grp) on conflict do nothing;
+  else delete from public.quiz_groups where group_name = grp; end if;
+end $$;
+
 -- For a score that can't be real, or a place name that shouldn't be on the board.
 create or replace function public.admin_clear_scores(sid uuid) returns void
 language plpgsql security definer set search_path = '' as $$
@@ -442,13 +522,13 @@ do $$
 declare f text;
 begin
   foreach f in array array['my_email()','is_instructor()','require_instructor()','clean_time(double precision)','sync(jsonb)','my_progress()',
-    'round_points(jsonb)','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)',
+    'round_points(jsonb)','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)','my_quiz(text)','admin_quiz()','admin_open_quiz(text,boolean)',
     'delete_my_account()','admin_overview()','admin_topics(text)','admin_student(uuid)','admin_add_access(text[],text,timestamptz,text)',
     'admin_remove_access(text)','admin_handle_message(bigint,boolean)','admin_set_questions(jsonb)','idle_subscribers()','mark_reminded(uuid)',
     'set_subscription(uuid,text,text,timestamptz,boolean,timestamptz)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['is_instructor()','sync(jsonb)','my_progress()','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)','delete_my_account()','admin_overview()','admin_topics(text)',
+  foreach f in array array['is_instructor()','sync(jsonb)','my_progress()','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)','admin_quiz()','admin_open_quiz(text,boolean)','delete_my_account()','admin_overview()','admin_topics(text)',
     'admin_student(uuid)','admin_add_access(text[],text,timestamptz,text)','admin_remove_access(text)','admin_handle_message(bigint,boolean)','admin_set_questions(jsonb)'] loop
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
