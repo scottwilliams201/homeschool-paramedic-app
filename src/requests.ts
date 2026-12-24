@@ -15,7 +15,8 @@ export async function sendRequest(topic: string, note: string): Promise<'sent' |
   try { await Linking.openURL(url); return 'email'; } catch { return 'failed'; }
 }
 
-export function reportQuestion(id: string, stem: string) {
-  const url = `mailto:${CONFIG.supportEmail}?subject=${encodeURIComponent('Question report ' + id)}&body=${encodeURIComponent('Question: ' + stem + '\n\nWhat looks wrong:\n')}`;
-  Linking.openURL(url).catch(() => {});
-}
+const email = (subject: string, body: string) => {
+  Linking.openURL(`mailto:${CONFIG.supportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`).catch(() => {});
+};
+export const emailReport = (id: string, stem: string) => email('Question report ' + id, 'Question: ' + stem + '\n\nWhat looks wrong:\n');
+export const emailFeedback = () => email('App feedback', '');

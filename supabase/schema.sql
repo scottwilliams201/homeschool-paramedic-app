@@ -1,0 +1,460 @@
+-- Homeschool Paramedic: student accounts, progress and the instructor dashboard.
+-- Safe to run more than once. Run it in the Supabase SQL editor (or through the connector).
+--
+-- How access is protected: nobody, signed in or not, can touch the tables directly.
+-- Everything goes through the functions below. Student functions only ever act on the
+-- caller's own rows; admin_* functions refuse anyone who is not in the instructors table.
+
+create table if not exists public.instructors (
+  email text primary key check (email = lower(btrim(email)))
+);
+
+-- People who get full access without paying (beta testers, classes, guests).
+create table if not exists public.free_access (
+  email      text primary key check (email = lower(btrim(email)) and email like '%_@_%'),
+  group_name text not null default 'Beta',
+  level      text check (level in ('EMT', 'AEMT', 'Paramedic')),   -- null: the student picks
+  expires_at timestamptz,
+  added_at   timestamptz not null default now()
+);
+
+create table if not exists public.students (
+  id            uuid primary key references auth.users(id) on delete cascade,
+  email         text not null,
+  name          text not null default '',
+  joined_at     timestamptz not null default now(),
+  last_seen_at  timestamptz not null default now(),
+  platform      text,
+  level         text not null default 'Paramedic' check (level in ('EMT', 'AEMT', 'Paramedic')),
+  diagnostic_at timestamptz,
+  readiness     real,                            -- 0..1, null until the student unlocks it
+  core_done     int not null default 0,
+  core_needed   int not null default 0,
+  cases_done    int not null default 0,
+  cases_needed  int not null default 0
+);
+
+-- Paid subscriptions, written only by the store's messages (functions/subscriptions), never by the app.
+create table if not exists public.subscriptions (
+  user_id     uuid primary key references public.students(id) on delete cascade,
+  store       text,
+  product     text,
+  expires_at  timestamptz,
+  will_renew  boolean not null default true,
+  event_at    timestamptz not null,
+  reminded_at timestamptz                        -- last "still using this?" email
+);
+
+create table if not exists public.answers (
+  user_id     uuid not null references public.students(id) on delete cascade,
+  client_id   text not null,                     -- made on the phone, so a resend never counts twice
+  question_id text not null,
+  area        text not null,
+  topic       text not null,
+  correct     boolean not null,
+  answered_at timestamptz not null,
+  primary key (user_id, client_id)
+);
+create index if not exists answers_user_time on public.answers (user_id, answered_at);
+create index if not exists answers_question on public.answers (question_id);
+
+create table if not exists public.case_results (
+  user_id   uuid not null references public.students(id) on delete cascade,
+  client_id text not null,
+  case_id   text not null,
+  title     text not null,
+  score     real not null check (score between 0 and 1),
+  done_at   timestamptz not null,
+  primary key (user_id, client_id)
+);
+
+-- How a student appears on the high score boards. Nobody is listed until they enter initials,
+-- and city and state are only stored for students who choose to show them.
+alter table public.students add column if not exists initials text check (initials ~ '^[A-Z]{3}$');
+alter table public.students add column if not exists city text check (city ~ '^[A-Za-z][A-Za-z .''-]{0,27}$');
+alter table public.students add column if not exists state text check (state ~ '^[A-Z]{2}$');
+
+-- Finished rounds of the timed games. game is the id in src/games.
+create table if not exists public.game_rounds (
+  user_id   uuid not null references public.students(id) on delete cascade,
+  client_id text not null,
+  game      text not null,
+  points    int not null,
+  correct   int not null,
+  played_at timestamptz not null,
+  primary key (user_id, client_id)
+);
+create index if not exists game_rounds_time on public.game_rounds (game, played_at);
+
+create table if not exists public.messages (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references public.students(id) on delete cascade,
+  client_id  text not null,
+  kind       text not null check (kind in ('request', 'report', 'feedback')),
+  subject    text not null,                      -- topic, question id, or blank
+  body       text not null default '',
+  sent_at    timestamptz not null,
+  handled_at timestamptz,
+  unique (user_id, client_id)
+);
+
+-- Question text for the dashboard's "most missed" list. Filled by the app itself when an instructor opens it with a new bank.
+create table if not exists public.question_index (
+  id text primary key, stem text not null, topic text not null, area text not null
+);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['instructors','free_access','students','subscriptions','answers','case_results','messages','game_rounds','question_index'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from public, anon, authenticated', t);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------- helpers
+
+create or replace function public.my_email() returns text
+language sql stable security definer set search_path = '' as $$
+  select lower(u.email) from auth.users u where u.id = auth.uid() and u.email_confirmed_at is not null
+$$;
+
+create or replace function public.is_instructor() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.instructors i where i.email = public.my_email())
+$$;
+
+create or replace function public.require_instructor() returns void
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.is_instructor() then raise exception 'Instructor access only' using errcode = '42501'; end if;
+end $$;
+
+-- A phone's clock can be wrong: never accept a time in the future, or before the app existed.
+create or replace function public.clean_time(ms double precision) returns timestamptz
+language sql stable set search_path = '' as $$
+  select greatest('2026-12-01'::timestamptz, least(now(), to_timestamp(least(greatest(coalesce(ms, 0), 0), 32503680000000) / 1000.0)))
+$$;
+
+-- Points for one round, from [[right 0/1, milliseconds], ...]. Same rule as src/games/engine.ts; the phone's own total is never trusted.
+create or replace function public.round_points(hits jsonb) returns table (points int, correct int)
+language plpgsql immutable set search_path = '' as $$
+declare h jsonb; streak int := 0; ms numeric;
+begin
+  points := 0; correct := 0;
+  for h in select value from jsonb_array_elements(hits) limit 10 loop
+    if h->>0 = '1' then
+      streak := streak + 1; correct := correct + 1;
+      ms := least(20000, greatest(0, coalesce((h->>1)::numeric, 20000)));
+      points := points + 500 + floor(500 - ms / 40 + 0.5)::int + 100 * least(5, streak - 1);
+    else streak := 0; end if;
+  end loop;
+  return next;
+end $$;
+
+-- ---------------------------------------------------------------- used by the app
+
+-- One call does it all: updates the student's row, stores anything new, and says whether access is free.
+create or replace function public.sync(p jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); mail text := public.my_email(); fa public.free_access;
+begin
+  if uid is null or mail is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  if jsonb_array_length(coalesce(p->'answers', '[]')) > 500 or jsonb_array_length(coalesce(p->'cases', '[]')) > 500
+     or jsonb_array_length(coalesce(p->'messages', '[]')) > 100
+     or jsonb_array_length(coalesce(p->'rounds', '[]')) > 100 then raise exception 'Batch too large'; end if;
+
+  insert into public.students as s (id, email, name, platform, level)
+  values (uid, mail, left(btrim(coalesce(p->>'name', '')), 80), left(p->>'platform', 20), coalesce(p->>'level', 'Paramedic'))
+  on conflict (id) do update set
+    email = excluded.email,
+    name = case when excluded.name <> '' then excluded.name else s.name end,
+    platform = coalesce(excluded.platform, s.platform),
+    level = coalesce(p->>'level', s.level),
+    last_seen_at = now();
+
+  if coalesce((p->>'reset')::boolean, false) then
+    delete from public.answers where user_id = uid;
+    delete from public.case_results where user_id = uid;
+    update public.students set diagnostic_at = null, readiness = null, core_done = 0, cases_done = 0 where id = uid;
+  end if;
+
+  insert into public.answers (user_id, client_id, question_id, area, topic, correct, answered_at)
+  select uid, left(x.id, 40), left(x.q, 60), left(x.area, 80), left(x.topic, 120), x.ok, public.clean_time(x.at)
+  from jsonb_to_recordset(coalesce(p->'answers', '[]')) as x(id text, q text, area text, topic text, ok boolean, at double precision)
+  on conflict do nothing;
+
+  insert into public.case_results (user_id, client_id, case_id, title, score, done_at)
+  select uid, left(x.id, 40), left(x.c, 60), left(x.title, 160), least(1, greatest(0, x.score)), public.clean_time(x.at)
+  from jsonb_to_recordset(coalesce(p->'cases', '[]')) as x(id text, c text, title text, score real, at double precision)
+  on conflict do nothing;
+
+  insert into public.messages (user_id, client_id, kind, subject, body, sent_at)
+  select uid, left(x.id, 40), x.kind, left(x.subject, 160), left(coalesce(x.body, ''), 2000), public.clean_time(x.at)
+  from jsonb_to_recordset(coalesce(p->'messages', '[]')) as x(id text, kind text, subject text, body text, at double precision)
+  on conflict do nothing;
+
+  insert into public.game_rounds (user_id, client_id, game, points, correct, played_at)
+  select uid, left(x.id, 40), left(x.game, 30), r.points, r.correct, public.clean_time(x.at)
+  from jsonb_to_recordset(coalesce(p->'rounds', '[]')) as x(id text, game text, hits jsonb, at double precision), public.round_points(x.hits) r
+  on conflict do nothing;
+
+  -- Sent only when the phone holds the student's full history, so a fresh sign-in can't blank these.
+  if p ? 'stats' then
+    update public.students set
+      diagnostic_at = case when (p->'stats'->>'diagnostic')::boolean then coalesce(diagnostic_at, now()) else diagnostic_at end,
+      readiness = least(1, greatest(0, (p->'stats'->>'readiness')::real)),
+      core_done = coalesce((p->'stats'->>'coreDone')::int, 0), core_needed = coalesce((p->'stats'->>'coreNeeded')::int, 0),
+      cases_done = coalesce((p->'stats'->>'casesDone')::int, 0), cases_needed = coalesce((p->'stats'->>'casesNeeded')::int, 0)
+    where id = uid;
+  end if;
+
+  select * into fa from public.free_access f where f.email = mail and (f.expires_at is null or f.expires_at > now());
+  -- A level set on the free access list wins, so a whole class gets the right questions.
+  if fa.level is not null then update public.students set level = fa.level where id = uid; end if;
+  return jsonb_build_object('free', fa.email is not null or public.is_instructor(), 'instructor', public.is_instructor(), 'group', fa.group_name,
+    'level', (select level from public.students where id = uid), 'levelLocked', fa.level is not null,
+    'expires', (extract(epoch from fa.expires_at) * 1000)::bigint);
+end $$;
+
+-- Everything needed to rebuild a student's progress on a new phone.
+create or replace function public.my_progress() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'name', (select name from public.students where id = auth.uid()),
+    'diagnostic', (select diagnostic_at is not null from public.students where id = auth.uid()),
+    'bests', coalesce((select jsonb_object_agg(game, best) from (
+        select game, max(points) best from public.game_rounds where user_id = auth.uid() group by game) b), '{}'),
+    'log', coalesce((select jsonb_object_agg(question_id, r) from (
+        select question_id, jsonb_agg(case when correct then 1 else 0 end order by answered_at, client_id) r
+        from (select *, row_number() over (partition by question_id order by answered_at desc, client_id desc) n
+              from public.answers where user_id = auth.uid()) a
+        where n <= 5 group by question_id) g), '{}'),
+    'cases', coalesce((select jsonb_object_agg(case_id, jsonb_build_object('score', score, 'at', (extract(epoch from done_at) * 1000)::bigint, 'tries', tries)) from (
+        select distinct on (case_id) case_id, score, done_at, count(*) over (partition by case_id) tries
+        from public.case_results where user_id = auth.uid() order by case_id, done_at desc) c), '{}'),
+    'requests', coalesce((select jsonb_object_agg(subject, jsonb_build_object('at', (extract(epoch from sent_at) * 1000)::bigint, 'note', nullif(body, ''))) from (
+        select distinct on (subject) subject, body, sent_at from public.messages
+        where user_id = auth.uid() and kind = 'request' order by subject, sent_at desc) m), '{}'))
+$$;
+
+-- One game's board, top ten: each player's best round, this week (from Monday) or ever. Says which row is the caller's,
+-- and gives nobody's name, email or id.
+create or replace function public.high_scores(game text, week boolean default true) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if not exists (select 1 from public.students where id = uid) then raise exception 'Sign in first' using errcode = '42501'; end if;
+  return (with best as (
+    select distinct on (user_id) user_id, points, played_at from public.game_rounds g
+    where g.game = high_scores.game and (not week or played_at >= date_trunc('week', now()))
+    order by user_id, points desc, played_at),
+  ranked as (
+    select b.*, rank() over (order by b.points desc) as rank, s.initials, s.city, s.state
+    from best b join public.students s on s.id = b.user_id where s.initials is not null)
+  select jsonb_build_object(
+    'rows', coalesce((select jsonb_agg(jsonb_build_object('rank', r.rank, 'points', r.points, 'initials', r.initials,
+        'city', r.city, 'state', r.state, 'me', r.user_id = uid) order by r.points desc, r.played_at)
+      from (select * from ranked order by points desc, played_at limit 10) r), '[]'),
+    'me', (select jsonb_build_object('rank', r.rank, 'points', r.points, 'initials', s.initials, 'city', s.city, 'state', s.state)
+      from public.students s left join ranked r on r.user_id = s.id where s.id = uid)));
+end $$;
+
+-- City and state go together: leaving either out erases both.
+create or replace function public.set_player(p_initials text, p_city text default null, p_state text default null) returns void
+language plpgsql security definer set search_path = '' as $$
+declare i text := upper(p_initials); c text := nullif(btrim(p_city), ''); st text := upper(nullif(btrim(p_state), ''));
+begin
+  if auth.uid() is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  if i is null or i !~ '^[A-Z]{3}$' or i = any (array['ASS','FUK','FUC','FUX','FCK','FAG','KKK','NIG','NGR','CUM','SEX','TIT','CNT','CUN','DIK','DIC','COK','COC','JIZ','VAG','JAP','GOK','KYK','WOP','SPC','SPK','HOE','PIS','SHT','WTF','STD','GAY','JEW','NAZ','RAP','POO','PEE','SUK','XXX'])
+    then raise exception 'Pick other initials' using errcode = '22023'; end if;
+  if c is null or st is null then c := null; st := null; end if;
+  update public.students set initials = i, city = c, state = st where id = auth.uid();
+end $$;
+
+create or replace function public.delete_my_account() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  delete from auth.users where id = auth.uid();   -- everything else goes with it
+end $$;
+
+-- ---------------------------------------------------------------- used by the instructor dashboard
+
+create or replace function public.admin_overview() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.require_instructor();
+  return jsonb_build_object(
+    'students', coalesce((select jsonb_agg(to_jsonb(r) order by r.last_seen_at desc) from (
+      select s.*, f.group_name as "group", f.email is not null and (f.expires_at is null or f.expires_at > now()) as free,
+        b.user_id is not null as paying, b.expires_at as paid_until, b.will_renew, b.store, b.reminded_at,
+        coalesce(a.n, 0) answers, coalesce(a.ok, 0) correct, coalesce(a.week, 0) answers_week, a.last_answer_at,
+        (select jsonb_agg(w.topic) from (
+          select topic from public.answers where user_id = s.id group by topic
+          having count(*) >= 2 and avg(correct::int) < 0.6 order by avg(correct::int), count(*) desc limit 3) w) weak
+      from public.students s
+      left join public.free_access f on f.email = s.email
+      left join public.subscriptions b on b.user_id = s.id and b.expires_at > now()
+      left join (select user_id, count(*) n, count(*) filter (where correct) ok,
+          count(*) filter (where answered_at > now() - interval '7 days') week, max(answered_at) last_answer_at
+        from public.answers group by user_id) a on a.user_id = s.id
+      where not exists (select 1 from public.instructors i where i.email = s.email)) r), '[]'),
+    -- Usage across every student, week by week.
+    'usage', (select jsonb_agg(to_jsonb(r) order by r.week) from (
+      select w::date as week,
+        (select count(distinct a.user_id) from public.answers a join public.students s on s.id = a.user_id
+          where a.answered_at >= w and a.answered_at < w + interval '7 days'
+            and not exists (select 1 from public.instructors i where i.email = s.email)) active,
+        (select count(*) from public.answers a join public.students s on s.id = a.user_id
+          where a.answered_at >= w and a.answered_at < w + interval '7 days'
+            and not exists (select 1 from public.instructors i where i.email = s.email)) answers,
+        (select count(*) from public.students s where s.joined_at >= w and s.joined_at < w + interval '7 days'
+            and not exists (select 1 from public.instructors i where i.email = s.email)) joined
+      from generate_series(date_trunc('week', now()) - interval '11 weeks', date_trunc('week', now()), interval '1 week') w) r),
+    'access', coalesce((select jsonb_agg(to_jsonb(r) order by r.group_name, r.email) from (
+      select f.*, exists (select 1 from public.students s where s.email = f.email) as signed_up from public.free_access f) r), '[]'),
+    'messages', coalesce((select jsonb_agg(to_jsonb(r) order by r.sent_at desc) from (
+      select m.id, m.kind, m.subject, m.body, m.sent_at, m.handled_at, m.user_id, s.name, s.email, q.stem
+      from public.messages m join public.students s on s.id = m.user_id
+      left join public.question_index q on m.kind = 'report' and q.id = m.subject
+      order by m.sent_at desc limit 1000) r), '[]'));
+end $$;
+
+-- What a set of students struggles with. grp null = everyone.
+create or replace function public.admin_topics(grp text default null) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.require_instructor();
+  return (with a as (
+    select x.* from public.answers x join public.students s on s.id = x.user_id
+    left join public.free_access f on f.email = s.email
+    where (grp is null or f.group_name = grp)
+      and not exists (select 1 from public.instructors i where i.email = s.email))
+  select jsonb_build_object(
+    'topics', coalesce((select jsonb_agg(to_jsonb(t) order by t.correct::real / t.answers, t.answers desc) from (
+      select area, topic, count(*) answers, count(*) filter (where correct) correct, count(distinct user_id) students
+      from a group by area, topic) t), '[]'),
+    'questions', coalesce((select jsonb_agg(to_jsonb(t)) from (
+      select a.question_id, a.topic, q.stem, count(*) answers, count(*) filter (where not a.correct) missed, count(distinct user_id) students
+      from a left join public.question_index q on q.id = a.question_id
+      group by a.question_id, a.topic, q.stem having count(distinct user_id) >= 2 and count(*) filter (where not a.correct) > 0
+      order by avg((not a.correct)::int) desc, count(*) desc limit 25) t), '[]')));
+end $$;
+
+create or replace function public.admin_student(sid uuid) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.require_instructor();
+  return jsonb_build_object(
+    'topics', coalesce((select jsonb_agg(to_jsonb(t) order by t.correct::real / t.answers, t.answers desc) from (
+      select area, topic, count(*) answers, count(*) filter (where correct) correct
+      from public.answers where user_id = sid group by area, topic) t), '[]'),
+    'weeks', coalesce((select jsonb_agg(to_jsonb(t) order by t.week) from (
+      select (date_trunc('week', answered_at))::date as week, count(*) answers, count(*) filter (where correct) correct
+      from public.answers where user_id = sid and answered_at > now() - interval '12 weeks' group by 1) t), '[]'),
+    'cases', coalesce((select jsonb_agg(to_jsonb(t) order by t.done_at desc) from (
+      select title, score, done_at from public.case_results where user_id = sid) t), '[]'),
+    'games', coalesce((select jsonb_agg(to_jsonb(t) order by t.game) from (
+      select game, count(*) rounds, max(points) best, max(played_at) as last from public.game_rounds where user_id = sid group by game) t), '[]'));
+end $$;
+
+-- For a score that can't be real, or a place name that shouldn't be on the board.
+create or replace function public.admin_clear_scores(sid uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.require_instructor();
+  delete from public.game_rounds where user_id = sid;
+  update public.students set initials = null, city = null, state = null where id = sid;
+end $$;
+
+create or replace function public.admin_add_access(emails text[], grp text, expires timestamptz default null, lvl text default null) returns int
+language plpgsql security definer set search_path = '' as $$
+declare n int;
+begin
+  perform public.require_instructor();
+  insert into public.free_access (email, group_name, expires_at, level)
+  select distinct lower(btrim(e)), coalesce(nullif(left(btrim(grp), 60), ''), 'Beta'), expires, lvl
+  from unnest(emails) e where btrim(e) <> ''
+  on conflict (email) do update set group_name = excluded.group_name, expires_at = excluded.expires_at, level = excluded.level;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+create or replace function public.admin_remove_access(mail text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.require_instructor();
+  delete from public.free_access where email = lower(btrim(mail));
+end $$;
+
+create or replace function public.admin_set_questions(items jsonb) returns int
+language plpgsql security definer set search_path = '' as $$
+declare n int;
+begin
+  perform public.require_instructor();
+  insert into public.question_index (id, stem, topic, area)
+  select distinct on (x.id) x.id, x.stem, x.topic, x.area
+  from jsonb_to_recordset(items) as x(id text, stem text, topic text, area text)
+  on conflict (id) do update set stem = excluded.stem, topic = excluded.topic, area = excluded.area;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+create or replace function public.admin_handle_message(mid bigint, done boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.require_instructor();
+  update public.messages set handled_at = case when done then now() end where id = mid;
+end $$;
+
+-- ---------------------------------------------------------------- used by the server functions only
+
+-- Paying students who have not opened the app for two months, not yet reminded in the last two months.
+create or replace function public.idle_subscribers() returns table (user_id uuid, email text, name text, store text, last_seen_at timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select s.id, s.email, s.name, b.store, s.last_seen_at
+  from public.students s join public.subscriptions b on b.user_id = s.id
+  where b.expires_at > now() and b.will_renew
+    and s.last_seen_at < now() - interval '60 days'
+    and (b.reminded_at is null or b.reminded_at < now() - interval '60 days')
+  order by s.last_seen_at limit 200
+$$;
+
+create or replace function public.mark_reminded(uid uuid) returns void
+language sql security definer set search_path = '' as $$
+  update public.subscriptions set reminded_at = now() where user_id = uid
+$$;
+
+-- Store messages can arrive late or twice: an older one never overwrites a newer one.
+create or replace function public.set_subscription(uid uuid, p_store text, p_product text, p_expires timestamptz, p_renew boolean, p_event_at timestamptz) returns void
+language sql security definer set search_path = '' as $$
+  insert into public.subscriptions as b (user_id, store, product, expires_at, will_renew, event_at)
+  select uid, p_store, p_product, p_expires, p_renew, p_event_at where exists (select 1 from public.students where id = uid)
+  on conflict (user_id) do update set store = excluded.store, product = excluded.product, expires_at = excluded.expires_at,
+    will_renew = excluded.will_renew, event_at = excluded.event_at
+  where b.event_at <= excluded.event_at
+$$;
+
+-- ---------------------------------------------------------------- who may call what
+
+do $$
+declare f text;
+begin
+  foreach f in array array['my_email()','is_instructor()','require_instructor()','clean_time(double precision)','sync(jsonb)','my_progress()',
+    'round_points(jsonb)','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)',
+    'delete_my_account()','admin_overview()','admin_topics(text)','admin_student(uuid)','admin_add_access(text[],text,timestamptz,text)',
+    'admin_remove_access(text)','admin_handle_message(bigint,boolean)','admin_set_questions(jsonb)','idle_subscribers()','mark_reminded(uuid)',
+    'set_subscription(uuid,text,text,timestamptz,boolean,timestamptz)'] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  end loop;
+  foreach f in array array['is_instructor()','sync(jsonb)','my_progress()','high_scores(text,boolean)','set_player(text,text,text)','admin_clear_scores(uuid)','delete_my_account()','admin_overview()','admin_topics(text)',
+    'admin_student(uuid)','admin_add_access(text[],text,timestamptz,text)','admin_remove_access(text)','admin_handle_message(bigint,boolean)','admin_set_questions(jsonb)'] loop
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+  foreach f in array array['idle_subscribers()','mark_reminded(uuid)','set_subscription(uuid,text,text,timestamptz,boolean,timestamptz)'] loop
+    execute format('grant execute on function public.%s to service_role', f);
+  end loop;
+end $$;
+
+insert into public.instructors (email) values ('scott@homeschoolparamedic.com') on conflict do nothing;

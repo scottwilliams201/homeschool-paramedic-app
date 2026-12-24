@@ -7,10 +7,14 @@ const AREAS = ["Airway, Respiration & Ventilation","Cardiology & Resuscitation",
 const read = f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
 const out = { version: new Date().toISOString().slice(0, 10), questions: [], ecg: {}, cases: [] };
 const diff = d => [1, 2, 3].includes(d) ? d : 2;
+// EMT/AEMT refresher items carry a track and a level; paramedic items carry neither.
+const tag = x => x.track === 'refresher' && ['EMT', 'AEMT'].includes(x.level) ? { track: 'refresher', level: x.level } : {};
 const base = x => ({ id: String(x.id), area: x.area, topic: String(x.topic_title || x.subtopic), detail: String(x.subtopic || ''),
   difficulty: diff(x.difficulty), stem: String(x.stem), choices: x.choices.map(String), rationale: String(x.rationale || ''),
-  cj: x.clinical_judgment ? String(x.clinical_judgment) : undefined });
-for (const x of read('questions.json')) {
+  cj: x.clinical_judgment ? String(x.clinical_judgment) : undefined, ...tag(x) });
+// The paramedic bank, then the EMT/AEMT refresher set if it exists. Only approved (main) files are read, never drafts.
+const load = f => { const all = read(f); try { all.push(...read('refresher/' + f)); } catch (e) { if (e.code !== 'ENOENT') throw e; } return all; };
+for (const x of load('questions.json')) {
   if (!x || !AREAS.includes(x.area) || !Array.isArray(x.choices) || x.choices.length < 2) continue;
   if (!(x.answer >= 0 && x.answer < x.choices.length)) continue;
   out.questions.push({ ...base(x), type: 'single', answer: x.answer });
@@ -18,8 +22,8 @@ for (const x of read('questions.json')) {
 // Packs an image (ECG strip, capnography waveform) under a hashed name so the name never gives the answer away.
 function packImage(rel) {
   if (typeof rel !== 'string') return undefined;
-  const file = path.join(dir, rel);
-  if (!fs.existsSync(file)) return undefined;
+  const file = [path.join(dir, rel), path.join(dir, 'refresher', rel)].find(f => fs.existsSync(f));
+  if (!file) return undefined;
   const key = crypto.createHash('sha256').update('pst-' + rel.replace(/^ecg\//, '')).digest('hex').slice(0, 10);
   if (!out.ecg[key]) out.ecg[key] = fs.readFileSync(file, 'utf8')
     .replace(/<title[^>]*>[\s\S]*?<\/title>/g, '').replace(/<desc[^>]*>[\s\S]*?<\/desc>/g, '').replace(/<metadata[\s\S]*?<\/metadata>/g, '')
@@ -45,20 +49,20 @@ function item(x) {
   return null;
 }
 let adv = [];
-try { adv = read('questions-advanced.json'); } catch (e) {}
+try { adv = load('questions-advanced.json'); } catch (e) {}
 for (const x of adv) { const q = item(x); if (q) out.questions.push(q); }
 let cases = [];
-try { cases = read('questions-cases.json'); } catch (e) {}
+try { cases = load('questions-cases.json'); } catch (e) {}
 let dropped = 0;
 for (const c of cases) {
   if (!c || !AREAS.includes(c.area) || !Array.isArray(c.phases)) continue;
   const phases = c.phases.map(p => {
-    const items = (p.items || []).map(x => item({ area: c.area, ...x })).filter(Boolean);
+    const items = (p.items || []).map(x => item({ area: c.area, track: c.track, level: c.level, ...x })).filter(Boolean);
     dropped += (p.items || []).length - items.length;
     return { name: String(p.name), info: String(p.info || ''), image: p.image ? packImage(p.image) : undefined, items };
   }).filter(p => p.items.length || p.info);
   if (!phases.some(p => p.items.length)) continue;
-  out.cases.push({ id: String(c.id), title: String(c.title), area: c.area, topic: String(c.topic_title || c.topic), difficulty: diff(c.difficulty), phases });
+  out.cases.push({ id: String(c.id), title: String(c.title), area: c.area, topic: String(c.topic_title || c.topic), difficulty: diff(c.difficulty), phases, ...tag(c) });
 }
 fs.writeFileSync(path.join(__dirname, '..', 'assets', 'bank.json'), JSON.stringify(out));
 const counts = {}; out.questions.forEach(q => counts[q.type] = (counts[q.type] || 0) + 1);

@@ -1,116 +1,101 @@
-// The medication table. Every question in the medication game is built from these rows
-// (see medQuestions.ts), so a fact is corrected here once and every question follows.
-//
-// status: 'draft' rows are left out of the game until Scott has reviewed them.
+// The medication games. Every question is built from the drug records in src/drugs, so fixing a
+// record fixes the game, the flashcard and the reference page together.
+import { LEVEL } from '../bank';
+import { DRUGS, LEVELS, Med, MedLevel, MedUse } from '../drugs';
+import { Game, GameQ, ROUND } from './engine';
 
-export type MedLevel = 'EMT' | 'AEMT' | 'Paramedic';
+export type Ask = 'class' | 'drug' | 'mechanism' | 'indication' | 'dose';
 
-export interface MedUse {
-  key: string;          // shared id for the condition, so two drugs for one problem never compete
-  text: string;         // how the condition reads in a question
-  dose: string;         // the right adult answer, with route
-  wrongDoses: [string, string, string];
-  level?: MedLevel;     // when this use starts at a higher level than the drug itself
+export const inLevel = (needs: MedLevel, student: MedLevel) => LEVELS.indexOf(needs) <= LEVELS.indexOf(student);
+export const usesAt = (m: Med, level: MedLevel): MedUse[] => m.uses.filter(u => inLevel(u.level ?? m.level, level));
+
+const low = (s?: string) => (s || '').toLowerCase();
+// Drugs that share a class or a family would both be right, so they are never set against each other.
+const alike = (a: Med, b: Med) => {
+  const x = [low(a.drugClass), low(a.family)], y = [low(b.drugClass), low(b.family)];
+  return x.some(v => v && y.includes(v));
+};
+const treats = (m: Med, key: string) => m.uses.some(u => u.key === key) || !!m.alsoFor?.includes(key);
+// "Active seizure" reads as "active seizure" mid-sentence, while "VF" keeps its capitals.
+const lower = (s: string) => /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
+
+function shuffle<T>(list: T[]): T[] {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
 }
 
-export interface Med {
-  id: string;
-  name: string;
-  level: MedLevel;      // lowest level that gives it
-  drugClass: string;    // drugs with the same text here never compete as wrong answers
-  mechanism: string;
-  uses: MedUse[];
-  alsoFor?: string[];   // other condition keys it can treat: never offered as a wrong answer
-  status: 'draft' | 'approved';
+/** Questions about the drugs in `about`, with wrong answers drawn from `pool`. A kind of question without
+ *  three safe wrong answers is skipped. */
+export function buildQuestions(about: Med[], pool: Med[], level: MedLevel, asks?: Ask[]): (GameQ & { ask: Ask })[] {
+  const out: (GameQ & { ask: Ask })[] = [];
+  const add = (m: Med, ask: Ask, part: string, stem: string, right: string, wrong: { text: string; near?: boolean }[], rationale: string) => {
+    if (asks && !asks.includes(ask)) return;
+    // Two of the three wrong answers come from the same part of the drug box when possible, so guessing is harder.
+    const mixed = shuffle(wrong).filter(w => w.text !== right);
+    const picks: string[] = [];
+    const take = (from: typeof mixed, upTo: number) => { for (const w of from) if (picks.length < upTo && !picks.includes(w.text)) picks.push(w.text); };
+    take(mixed.filter(w => w.near), 2); take(mixed, 3);
+    if (picks.length < 3) return;
+    out.push({ id: `${m.id}-${part}`, ask, stem, choices: [right, ...picks], answer: 0, rationale, once: m.id });
+  };
+
+  for (const m of about) {
+    const others = pool.filter(o => o.id !== m.id);
+    const unlike = others.filter(o => !alike(o, m));
+    const from = (list: Med[], text: (o: Med) => string) => list.map(o => ({ text: text(o), near: o.group === m.group }));
+    const facts = `${m.name}: ${lower(m.drugClass)}. ${m.mechanism}.`;
+
+    add(m, 'class', 'class', `What class of drug is ${m.name}?`, m.drugClass, from(unlike, o => o.drugClass), facts);
+    add(m, 'drug', 'from-class', `Which drug is in this class?\n${m.drugClass}`, m.name, from(unlike, o => o.name), facts);
+    add(m, 'mechanism', 'mechanism', `How does ${m.name} work?`, m.mechanism, from(unlike, o => o.mechanism), facts);
+    add(m, 'drug', 'from-mechanism', `Which drug works this way?\n${m.mechanism}`, m.name, from(unlike, o => o.name), facts);
+
+    for (const u of usesAt(m, level)) {
+      const why = `${m.name}: ${lower(u.text)}${u.dose ? `, ${u.dose}` : ''}. ${m.tip}`;
+      // A wrong use must be one this drug does not treat, and a wrong drug must not treat this problem.
+      const wrongUses = others.flatMap(o => usesAt(o, level).filter(x => !treats(m, x.key)).map(x => ({ text: x.text, near: o.group === m.group })));
+      add(m, 'indication', `use-${u.key}`, m.kind === 'home' ? `Why would a patient take ${m.name}?` : `When would you give ${m.name}?`, u.text, wrongUses, why);
+      add(m, 'drug', `for-${u.key}`, `${m.kind === 'home' ? 'Which drug is the patient taking for this?' : 'Which drug fits this patient?'}\n${u.text}`, m.name,
+        from(others.filter(o => !treats(o, u.key)), o => o.name), why);
+      if (u.dose && u.wrongDoses) add(m, 'dose', `dose-${u.key}`, `${u.who ?? 'Adult'} dose of ${m.name}?\n${u.text}`, u.dose, u.wrongDoses.map(text => ({ text })), why);
+    }
+  }
+  return out;
 }
 
-export const MEDS: Med[] = [
-  {
-    id: 'aspirin', name: 'Aspirin', level: 'EMT', status: 'draft',
-    drugClass: 'Antiplatelet', mechanism: 'Blocks thromboxane so platelets do not clump',
-    uses: [{ key: 'acs', text: 'Suspected heart attack (ACS)', dose: '162 to 324 mg chewed',
-      wrongDoses: ['40 to 50 mg chewed', '650 to 1,000 mg chewed', '0.4 mg under the tongue'] }],
-  },
-  {
-    id: 'nitroglycerin', name: 'Nitroglycerin', level: 'EMT', status: 'draft',
-    drugClass: 'Nitrate vasodilator', mechanism: 'Relaxes veins, lowering preload and heart workload',
-    uses: [{ key: 'acs', text: 'Cardiac chest pain with a good blood pressure', dose: '0.4 mg SL every 5 min',
-      wrongDoses: ['4 mg SL every 5 min', '0.04 mg SL every 5 min', '0.4 mg IM every 20 min'] }],
-    alsoFor: ['chf'],
-  },
-  {
-    id: 'albuterol', name: 'Albuterol', level: 'EMT', status: 'draft',
-    drugClass: 'Beta-2 agonist', mechanism: 'Relaxes the smooth muscle of the bronchioles',
-    uses: [{ key: 'bronchospasm', text: 'Wheezing from asthma or COPD', dose: '2.5 mg nebulized',
-      wrongDoses: ['0.25 mg nebulized', '25 mg nebulized', '2.5 mg IM'] }],
-    alsoFor: ['anaphylaxis', 'hyperkalemia'],
-  },
-  {
-    id: 'epinephrine', name: 'Epinephrine', level: 'EMT', status: 'draft',
-    drugClass: 'Sympathomimetic', mechanism: 'Stimulates alpha and beta receptors',
-    uses: [
-      { key: 'anaphylaxis', text: 'Anaphylaxis', dose: '0.3 mg IM',
-        wrongDoses: ['3 mg IM', '0.03 mg IM', '1 mg IV push'] },
-      { key: 'arrest', text: 'Cardiac arrest', dose: '1 mg IV/IO every 3 to 5 min', level: 'Paramedic',
-        wrongDoses: ['0.3 mg IV/IO every 3 to 5 min', '1 mg IV/IO every 10 to 15 min', '5 mg IV/IO once'] },
-    ],
-    alsoFor: ['bronchospasm', 'bradycardia', 'vf'],
-  },
-  {
-    id: 'naloxone', name: 'Naloxone', level: 'EMT', status: 'draft',
-    drugClass: 'Opioid antagonist', mechanism: 'Knocks opioids off their receptors and blocks them',
-    uses: [{ key: 'opioid', text: 'Opioid overdose with slow or absent breathing', dose: '2 to 4 mg intranasal',
-      wrongDoses: ['0.02 to 0.04 mg intranasal', '20 to 40 mg intranasal', '0.2 to 0.4 mg intranasal'] }],
-  },
-  {
-    id: 'glucagon', name: 'Glucagon', level: 'AEMT', status: 'draft',
-    drugClass: 'Pancreatic hormone', mechanism: 'Makes the liver release its stored glucose',
-    uses: [{ key: 'hypoglycemia', text: 'Low blood sugar with no IV access', dose: '1 mg IM',
-      wrongDoses: ['0.1 mg IM', '10 mg IM', '25 g IM'] }],
-    alsoFor: ['beta-blocker-od'],
-  },
-  {
-    id: 'dextrose', name: 'Dextrose 10%', level: 'AEMT', status: 'draft',
-    drugClass: 'Carbohydrate', mechanism: 'Puts glucose directly into the blood',
-    uses: [{ key: 'hypoglycemia', text: 'Low blood sugar with a working IV', dose: '10 to 25 g IV',
-      wrongDoses: ['1 to 2 g IV', '100 to 150 g IV', '10 to 25 g IM'] }],
-  },
-  {
-    id: 'adenosine', name: 'Adenosine', level: 'Paramedic', status: 'draft',
-    drugClass: 'Class V antiarrhythmic', mechanism: 'Briefly blocks conduction through the AV node',
-    uses: [{ key: 'svt', text: 'Stable SVT after vagal maneuvers fail', dose: '6 mg rapid IV push',
-      wrongDoses: ['6 mg IV over 10 min', '0.6 mg rapid IV push', '60 mg rapid IV push'] }],
-    alsoFor: ['stable-vt'],
-  },
-  {
-    id: 'amiodarone', name: 'Amiodarone', level: 'Paramedic', status: 'draft',
-    drugClass: 'Class III antiarrhythmic', mechanism: 'Mainly blocks potassium channels, prolonging repolarization',
-    uses: [
-      { key: 'vf', text: 'VF or pulseless VT that continues after shocks', dose: '300 mg IV/IO push',
-        wrongDoses: ['30 mg IV/IO push', '150 mg IV/IO over 10 min', '1 g IV/IO push'] },
-      { key: 'stable-vt', text: 'Stable wide-complex VT with a pulse', dose: '150 mg IV over 10 min',
-        wrongDoses: ['300 mg rapid IV push', '15 mg IV over 10 min', '6 mg rapid IV push'] },
-    ],
-    alsoFor: ['arrest', 'svt'],
-  },
-  {
-    id: 'atropine', name: 'Atropine', level: 'Paramedic', status: 'draft',
-    drugClass: 'Anticholinergic', mechanism: 'Blocks acetylcholine at muscarinic (vagal) receptors',
-    uses: [{ key: 'bradycardia', text: 'Bradycardia with poor perfusion', dose: '1 mg IV every 3 to 5 min',
-      wrongDoses: ['0.1 mg IV every 3 to 5 min', '10 mg IV every 3 to 5 min', '1 mg IV over 30 min'] }],
-    alsoFor: ['organophosphate', 'bronchospasm'],
-  },
-  {
-    id: 'midazolam', name: 'Midazolam', level: 'Paramedic', status: 'draft',
-    drugClass: 'Benzodiazepine', mechanism: 'Boosts the calming effect of GABA in the brain',
-    uses: [{ key: 'seizure', text: 'Active seizure with no IV access', dose: '10 mg IM',
-      wrongDoses: ['1 mg IM', '50 mg IM', '100 mg IM'] }],
-    alsoFor: ['agitation'],
-  },
-  {
-    id: 'ondansetron', name: 'Ondansetron', level: 'Paramedic', status: 'draft',
-    drugClass: 'Antiemetic', mechanism: 'Blocks serotonin (5-HT3) receptors',
-    uses: [{ key: 'nausea', text: 'Nausea and vomiting', dose: '4 mg IV',
-      wrongDoses: ['0.4 mg IV', '40 mg IV', '25 mg IV'] }],
-  },
-];
+// A round never repeats a drug, so a game stays hidden until enough drugs are approved to fill one.
+const game = (about: Med[], pool: Med[], level: MedLevel, asks?: Ask[]) => {
+  const qs = buildQuestions(about, pool, level, asks);
+  return new Set(qs.map(q => q.once)).size >= ROUND ? qs : [];
+};
+// The home screen asks for a pool every time it draws, so each one is built once per opening of the app.
+const once = (make: () => GameQ[]) => { let made: GameQ[] | null = null; return () => made ??= make(); };
+
+/** Sets up the games from any list of drugs, so the review page can try out drugs that aren't approved yet. */
+export function medGames(drugs: Med[]) {
+  const given = drugs.filter(m => m.kind === 'given'), home = drugs.filter(m => m.kind === 'home');
+  const upTo = (l: MedLevel) => given.filter(m => inLevel(m.level, l));
+  const forLevel = (id: string, l: MedLevel, name: string): { level: MedLevel; mix: Game; doses: Game } => {
+    const mix = once(() => game(upTo(l), upTo(l), l)), doses = once(() => game(upTo(l), upTo(l), l, ['dose']));
+    const mine = (p: () => GameQ[]) => () => LEVEL === l ? p() : [];
+    return {
+      level: l,
+      mix: { id: `meds-${id}`, title: 'Know Your Meds', pitch: 'Class, drug, mechanism, indication or dose. Name it before the clock runs out.',
+        intro: `10 ${name} drugs. 20 seconds each. You could be asked for the class, the drug, how it works, when to give it or how much.`, pool: mine(mix) },
+      doses: { id: `doses-${id}`, title: 'Dose Check', pitch: 'Nothing but doses.', home: false,
+        intro: `10 ${name} drugs. 20 seconds each. Pick the usual dose and route. Always follow your own protocols on a call.`, pool: mine(doses) },
+    };
+  };
+  const levels = [forLevel('emt', 'EMT', 'EMT'), forLevel('aemt', 'AEMT', 'Advanced EMT'), forLevel('paramedic', 'Paramedic', 'paramedic')];
+  const critical = once(() => game(given.filter(m => m.level === 'Critical care'), given, 'Critical care'));
+  const extra: Game[] = [
+    { id: 'meds-critical', title: 'Critical Care Meds', pitch: 'The drugs flight and critical care crews carry.', home: false,
+      intro: '10 critical care drugs. 20 seconds each. Drips, blood products, antidotes and more.', pool: () => LEVEL === 'Paramedic' ? critical() : [] },
+    { id: 'meds-home', title: 'What’s in the Pill Bag?', pitch: 'Work out the patient’s history from their home meds.', home: false,
+      intro: '10 home medicines. 20 seconds each. Say what each one is and what it tells you about the patient.', pool: once(() => game(home, home, 'EMT')) },
+  ];
+  return [...levels.map(l => l.mix), ...levels.map(l => l.doses), ...extra];
+}
+
+export const MED_GAMES: Game[] = medGames(DRUGS);

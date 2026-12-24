@@ -42,6 +42,8 @@
       "privacyUrl": "https://homeschoolparamedic.com/privacy.html",
       "termsUrl": "https://homeschoolparamedic.com/terms.html",
       "videosUrl": "",
+      "supabaseUrl": "",
+      "supabaseKey": "",
       "requestsUrl": "",
       "requestsKey": "",
       "revenueCatIosKey": "",

@@ -3,12 +3,21 @@ import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
 import { C, AREAS, SHORT } from '../theme';
 import { Screen, H1, H2, T, Btn, Card, Bar, Row, pct } from '../ui';
 import { areaStat, readiness, topicStat, READY } from '../model';
-import { TOPICS, QUESTIONS } from '../bank';
+import { TOPICS, QUESTIONS, REFRESHER } from '../bank';
 import { useStore } from '../store';
 import { TopicRow, Nav } from '../TopicRow';
+import { DRUGS } from '../drugs';
+import { GAMES } from '../games';
+import { Game } from '../games/engine';
+import { useAccount } from '../account';
+import { useFeedback } from '../Feedback';
 
-export function Home({ nav, startSmart, startDiag, startArea, openCases }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void }) {
-  const { log, caseLog } = useStore();
+export const INTRO = 'Study at your own pace, on your own schedule. Homeschool Paramedic works like a personal tutor: it learns which topics you have down and which ones are tripping you up, then gives you the questions and instructor videos you need next. If a topic still doesn’t click, request a video and your instructor will make it.';
+
+export function Home({ nav, startSmart, startDiag, startArea, openCases, openRequest, openGame, openDrugs, signIn }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void; openGame: (g: Game) => void; openDrugs: () => void; signIn: () => void }) {
+  const { log, caseLog, bests } = useStore();
+  const { enabled, user, freeAccess } = useAccount();
+  const feedback = useFeedback();
   const any = Object.keys(log).length > 0;
   const r = useMemo(() => readiness(log, caseLog), [log, caseLog]);
   const weak = useMemo(() => TOPICS.map(t => ({ ...t, ...topicStat(log, t.name) })).filter(t => t.a > 0 && t.st !== 'strong').sort((a, b) => a.m - b.m).slice(0, 5), [log]);
@@ -23,10 +32,30 @@ export function Home({ nav, startSmart, startDiag, startArea, openCases }: { nav
         <Image source={require('../../assets/logo.png')} style={{ width: 46, height: 49 }} accessibilityIgnoresInvertColors />
         <Text style={s.brand}>Homeschool Paramedic</Text>
       </Row>
-      <H1>{any ? 'Here’s where you stand.' : 'Find your weak spots before the registry exam does.'}</H1>
+      {!any && (
+        <Card style={{ borderColor: C.blue, marginTop: 0, marginBottom: 14 }}>
+          <Text style={s.kicker}>Your personal paramedic tutor</Text>
+          <T style={{ marginTop: 6 }}>{INTRO}</T>
+        </Card>
+      )}
+      <H1>{any ? 'Here’s where you stand.' : REFRESHER ? 'Find your weak spots.' : 'Find your weak spots before the registry exam does.'}</H1>
       <T mute>{any ? 'Your tutor picks your next questions from your weakest and untested topics.' : 'Start with the free 20-question diagnostic. It covers all five exam areas and shows where to study first.'}</T>
 
-      {r.unlocked ? (
+      {enabled && !user && (
+        <Card>
+          <T>Sign in to save your progress and keep it when you change phones.</T>
+          <Btn kind="sec" title="Sign in or create an account" onPress={signIn} style={{ marginTop: 10 }} />
+        </Card>
+      )}
+      {freeAccess && (
+        <Card>
+          <H2>You’re helping test the app</H2>
+          <T mute>Something confusing, wrong or missing? Say so, and be blunt.</T>
+          <Btn kind="sec" title="Send feedback" onPress={() => feedback({ kind: 'feedback' })} style={{ marginTop: 10 }} />
+        </Card>
+      )}
+
+      {REFRESHER ? null : r.unlocked ? (
         <Card style={{ borderColor: ready ? C.ok : C.blue }}>
           <Text style={s.kicker}>Ready to test</Text>
           <Row style={{ alignItems: 'flex-end' }}>
@@ -72,10 +101,33 @@ export function Home({ nav, startSmart, startDiag, startArea, openCases }: { nav
         <Btn kind="sec" title={any ? 'Retake the diagnostic' : 'Smart practice'} onPress={any ? startDiag : startSmart} />
       </View>
 
+      {GAMES.filter(g => g.home !== false && g.pool().length).map(g => ({ g, locked: g.locked?.(log) })).map(({ g, locked }) => (
+        <Card key={g.id} style={{ borderColor: C.blue }}>
+          <H2>{g.title}</H2>
+          <T mute>{bests[g.id] ? `Your best is ${bests[g.id].toLocaleString()}. Think you can beat it?` : g.pitch}</T>
+          {locked ? <T small mute style={{ marginTop: 10 }}>{locked}</T>
+            : <Btn kind="sec" title={`Play ${g.title}`} onPress={() => openGame(g)} style={{ marginTop: 10 }} />}
+        </Card>
+      ))}
+
+      {DRUGS.length > 0 && (
+        <Card>
+          <H2>Drug library</H2>
+          <T mute>Look up a drug, run the flashcards, or play a medication game.</T>
+          <Btn kind="sec" title="Open the drug library" onPress={openDrugs} style={{ marginTop: 10 }} />
+        </Card>
+      )}
+
       <Card>
         <H2>Work on these next</H2>
         {weak.length ? weak.map((t, i) => <TopicRow key={t.name} name={t.name} nav={nav} first={i === 0} />)
           : <T mute>{any ? 'Nothing weak right now. Keep practicing to cover untested topics.' : 'No answers yet. Take the diagnostic to find your starting point.'}</T>}
+      </Card>
+
+      <Card>
+        <H2>Stuck on a topic?</H2>
+        <T mute>Ask for a video and your instructor will explain it. The topics students ask for most get made first.</T>
+        <Btn kind="sec" title="Request a video" onPress={openRequest} style={{ marginTop: 10 }} />
       </Card>
 
       <Card>
