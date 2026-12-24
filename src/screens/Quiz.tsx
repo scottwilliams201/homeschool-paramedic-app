@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { SvgXml } from 'react-native-svg';
 import * as WebBrowser from 'expo-web-browser';
 import { C, SHORT } from '../theme';
 import { Screen, T, Btn, Pill, Row } from '../ui';
-import { Question, ECG } from '../bank';
+import { Question } from '../bank';
 import { isCorrect } from '../model';
 import { useStore } from '../store';
 import { reportQuestion } from '../requests';
+import { Strip } from '../ItemView';
 
 export interface Session { qs: Question[]; label: string; kind: 'diag' | 'practice' }
 export interface Result { q: Question; ok: boolean }
@@ -57,11 +57,7 @@ export function Quiz({ session, onDone, onRequest, needPro }: { session: Session
         </Row>
         <Text style={s.stem}>{q.stem}</Text>
 
-        {q.image && ECG[q.image] && (
-          <ScrollView horizontal style={s.ecg} accessibilityLabel="Six-second ECG rhythm strip, lead two">
-            <SvgXml xml={ECG[q.image]} width={780} height={156} />
-          </ScrollView>
-        )}
+        <Strip id={q.image} />
 
         {q.type === 'order' && ord ? (
           <View>

@@ -24,11 +24,15 @@ export const typeHint: Record<string, string> = {
   multi: 'Select all that apply', order: 'Put in order', ecg: 'Strip', dragdrop: 'Drag and drop', matrix: 'Options box', single: 'Choose one',
 };
 
+// Draws an ECG, 12-lead or capnography image at its own proportions; wide strips scroll sideways.
 export function Strip({ id }: { id?: string }) {
   if (!id || !ECG[id]) return null;
+  const vb = /viewBox="\s*[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)/.exec(ECG[id]);
+  const ratio = vb ? +vb[2] / +vb[1] : 0.2;
+  const width = ratio > 0.3 ? 900 : 780; // 12-leads get a little more room
   return (
-    <ScrollView horizontal style={s.strip} accessibilityLabel="Monitor strip">
-      <SvgXml xml={ECG[id]} width={780} height={156} />
+    <ScrollView horizontal style={s.strip} accessibilityLabel={ratio > 0.3 ? '12-lead ECG' : 'Monitor strip'}>
+      <SvgXml xml={ECG[id]} width={width} height={Math.round(width * ratio)} />
     </ScrollView>
   );
 }
