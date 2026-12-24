@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
 import { C, AREAS, SHORT } from '../theme';
 import { Screen, H1, H2, T, Btn, Card, Bar, Row, pct } from '../ui';
-import { areaStat, readiness, topicStat, READY } from '../model';
+import { areaStat, GOT_IT, misses, readiness, topicStat, READY } from '../model';
 import { TOPICS, QUESTIONS, REFRESHER } from '../bank';
 import { useStore } from '../store';
 import { TopicRow, Nav } from '../TopicRow';
@@ -13,12 +13,13 @@ import { useFeedback } from '../Feedback';
 
 export const INTRO = 'Study at your own pace, on your own schedule. Homeschool Paramedic works like a personal tutor: it learns which topics you have down and which ones are tripping you up, then gives you the questions and instructor videos you need next. If a topic still doesn’t click, request a video and your instructor will make it.';
 
-export function Home({ nav, startSmart, startDiag, startArea, openCases, openRequest, openGame, openClass, signIn }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void; openGame: (g: Game) => void; openClass: () => void; signIn: () => void }) {
+export function Home({ nav, startSmart, startMisses, openQuiz, startDiag, startArea, openCases, openRequest, openGame, openClass, signIn }: { nav: Nav; startSmart: () => void; startMisses: () => void; openQuiz: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void; openGame: (g: Game) => void; openClass: () => void; signIn: () => void }) {
   const { log, caseLog, bests } = useStore();
-  const { enabled, user, freeAccess, instructor } = useAccount();
+  const { enabled, user, freeAccess, classQuiz, instructor } = useAccount();
   const feedback = useFeedback();
   const any = Object.keys(log).length > 0;
   const r = useMemo(() => readiness(log, caseLog), [log, caseLog]);
+  const missed = useMemo(() => misses(log).length, [log, QUESTIONS]);
   const weak = useMemo(() => TOPICS.map(t => ({ ...t, ...topicStat(log, t.name) })).filter(t => t.a > 0 && t.st !== 'strong').sort((a, b) => a.m - b.m).slice(0, 5), [log]);
   const [area, setArea] = useState<string>(AREAS[0]);
   const [len, setLen] = useState(10);
@@ -40,6 +41,20 @@ export function Home({ nav, startSmart, startDiag, startArea, openCases, openReq
       <H1>{any ? 'Here’s where you stand.' : REFRESHER ? 'Find your weak spots.' : 'Find your weak spots before the registry exam does.'}</H1>
       <T mute>{any ? 'Your tutor picks your next questions from your weakest and untested topics.' : 'Start with the free 20-question diagnostic. It covers all five exam areas and shows where to study first.'}</T>
 
+      {classQuiz?.stage && (
+        <Card style={{ borderColor: C.warn }}>
+          <H2>{classQuiz.stage === 'before' ? 'Take the class quiz first' : 'Time for the second class quiz'}</H2>
+          <T mute>{classQuiz.stage === 'before' ? 'Twenty questions before you start studying, so you can see how far you’ve come later.' : 'Twenty new questions on the same topics. See how much you’ve picked up.'}</T>
+          <Btn title="Take the quiz" onPress={openQuiz} style={{ marginTop: 10 }} />
+        </Card>
+      )}
+      {classQuiz?.after && (
+        <Card>
+          <H2>Your class quizzes</H2>
+          <T mute>See your two scores and go over the answers.</T>
+          <Btn kind="sec" title="See my results" onPress={openQuiz} style={{ marginTop: 10 }} />
+        </Card>
+      )}
       {enabled && !user && (
         <Card>
           <T>Sign in to save your progress and keep it when you change phones.</T>
@@ -99,6 +114,15 @@ export function Home({ nav, startSmart, startDiag, startArea, openCases, openReq
         <Btn title={any ? 'Smart practice' : 'Take the free diagnostic'} onPress={any ? startSmart : startDiag} />
         <Btn kind="sec" title={any ? 'Retake the diagnostic' : 'Smart practice'} onPress={any ? startDiag : startSmart} />
       </View>
+
+      {any && (
+        <Card style={missed ? { borderColor: C.warn } : undefined}>
+          <H2>My Misses{missed ? `: ${missed}` : ''}</H2>
+          <T mute>{missed ? `${missed === 1 ? 'A question' : 'Questions'} you got wrong. Get one right ${GOT_IT === 2 ? 'twice' : `${GOT_IT} times`} in a row and it’s off the list.`
+            : 'All clear. Any question you get wrong will wait for you here until you’ve got it.'}</T>
+          {missed > 0 && <Btn kind="sec" title="Practice my misses" onPress={startMisses} style={{ marginTop: 10 }} />}
+        </Card>
+      )}
 
       {enabled && (
         <Card style={{ borderColor: C.blue }}>

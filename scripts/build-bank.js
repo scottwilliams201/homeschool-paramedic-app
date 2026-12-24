@@ -64,6 +64,14 @@ for (const c of cases) {
   if (!phases.some(p => p.items.length)) continue;
   out.cases.push({ id: String(c.id), title: String(c.title), area: c.area, topic: String(c.topic_title || c.topic), difficulty: diff(c.difficulty), phases, ...tag(c) });
 }
+// The before and after class quiz: matched pairs of question ids. Left out until every question in it is approved.
+try {
+  const { common, EMT, AEMT } = read('refresher/quiz-pairs.json');
+  const have = new Set(out.questions.filter(q => q.type === 'single').map(q => q.id));
+  const ids = [...common, ...EMT, ...AEMT].flat(), waiting = ids.filter(i => !have.has(i));
+  if (waiting.length) console.log('class quiz left out:', waiting.length, 'of', ids.length, 'questions not approved yet');
+  else out.quiz = { common, EMT, AEMT };
+} catch (e) { if (e.code !== 'ENOENT') throw e; }
 fs.writeFileSync(path.join(__dirname, '..', 'assets', 'bank.json'), JSON.stringify(out));
 const counts = {}; out.questions.forEach(q => counts[q.type] = (counts[q.type] || 0) + 1);
 console.log('bank.json:', out.questions.length, 'questions', counts, out.cases.length, 'cases', out.cases.reduce((s, c) => s + c.phases.reduce((t, p) => t + p.items.length, 0), 0), 'case items', dropped, 'dropped', Object.keys(out.ecg).length, 'images');

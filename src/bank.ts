@@ -13,9 +13,11 @@ export interface Question {
 export type Level = 'EMT' | 'AEMT' | 'Paramedic';
 export interface Phase { name: string; info: string; image?: string; items: Question[] }
 export interface Case { id: string; title: string; area: string; topic: string; difficulty: 1 | 2 | 3; phases: Phase[]; track?: string; level?: string }
+export type Form = 'A' | 'B';
+type Pair = [string, string]; // the version A question and its version B match
 export interface Topic { name: string; area: string }
 
-const data = raw as unknown as { version: string; questions: Question[]; ecg: Record<string, string>; cases: Case[] };
+const data = raw as unknown as { version: string; questions: Question[]; ecg: Record<string, string>; cases: Case[]; quiz?: { common: Pair[]; EMT: Pair[]; AEMT: Pair[] } };
 export const ECG: Record<string, string> = data.ecg;
 export const BANK_VERSION = data.version;
 
@@ -31,15 +33,24 @@ export let LEVEL: Level = 'Paramedic'; // the student's own level, even while RE
 const fits = (x: { track?: string; level?: string }, l: Level) =>
   l === 'Paramedic' ? x.track !== 'refresher' : x.track === 'refresher' && (l === 'AEMT' || x.level === 'EMT');
 
-let current: Level | null = null;
-export function applyLevel(l: Level) {
-  if (l === current) return;
-  current = l;
+// The before and after class quiz for EMTs and Advanced EMTs: two matched versions, so the second one isn't a memory test.
+const quizPairs = (l: Level) => l === 'Paramedic' || !data.quiz ? [] : [...data.quiz.common, ...data.quiz[l]];
+export const hasClassQuiz = (l: Level) => quizPairs(l).length > 0;
+export const questionById = (id: string) => data.questions.find(q => q.id === id);
+export const classQuiz = (l: Level, form: Form) =>
+  quizPairs(l).map(p => questionById(p[form === 'A' ? 0 : 1])).filter((q): q is Question => !!q);
+
+let current = '';
+// holdQuiz keeps the class quiz questions out of practice until the student has taken both quizzes.
+export function applyLevel(l: Level, holdQuiz = false) {
+  if (current === l + holdQuiz) return;
+  current = l + holdQuiz;
   LEVEL = l;
   // Until EMT-level questions are in the bank, EMTs see the paramedic questions rather than an empty app.
   const use: Level = data.questions.some(q => fits(q, l)) ? l : 'Paramedic';
   REFRESHER = use !== 'Paramedic';
-  QUESTIONS = data.questions.filter(q => fits(q, use));
+  const held = new Set(holdQuiz ? quizPairs(use).flat() : []);
+  QUESTIONS = data.questions.filter(q => fits(q, use) && !held.has(q.id));
   CASES = (data.cases || []).filter(c => fits(c, use));
   ITEMS = [...QUESTIONS, ...CASES.flatMap(c => c.phases.flatMap(p => p.items))];
   TOPICS = [];
@@ -47,6 +58,10 @@ export function applyLevel(l: Level) {
     if (q.area === a && !TOPICS.some(t => t.name === q.topic)) TOPICS.push({ name: q.topic, area: a });
 }
 applyLevel('Paramedic');
+
+// The case a question belongs to, and how far into it. Case questions make no sense without the patient's story.
+const inCase = new Map((data.cases || []).flatMap(c => c.phases.flatMap((p, k) => p.items.map(q => [q.id, { c, phase: k }] as const))));
+export const caseOf = (id: string) => inCase.get(id);
 
 // Six-second rhythm strips for Beat the Monitor, open to every level. 12-leads are too wide to read against a clock.
 export const wide = (xml?: string) => { const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(xml || ''); return !!m && +m[1] / +m[2] > 4; };

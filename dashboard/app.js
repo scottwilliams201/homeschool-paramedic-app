@@ -85,16 +85,16 @@ function columns(rows, key, word) { // one column a week; the last is the week i
 
 /* ---------------------------------------------------------------- state */
 let D = null, tab = 'overview', open = null;
-const F = { group: '', search: '', sort: 'last_seen_at', dir: -1, topicGroup: '', kind: 'open' };
+const F = { group: '', search: '', sort: 'last_seen_at', dir: -1, topicGroup: '', quizGroup: null, kind: 'open' };
 const groups = () => [...new Set(D.access.map(a => a.group_name))].sort();
 const groupPicker = (value, set) => h('select', { 'aria-label': 'Group', onchange: e => set(e.target.value) },
   h('option', { value: '' }, 'Everyone'), groups().map(g => h('option', { value: g, selected: g === value }, g)));
 
 async function load() {
-  try { D = await call('admin_overview'); D.topics = await call('admin_topics', { grp: null }); draw(); }
+  try { D = await call('admin_overview'); D.topics = await call('admin_topics', { grp: null }); D.quiz = await call('admin_quiz'); draw(); }
   catch (e) { if (D) { oops(e.message); return; } if (/instructor access/.test(e.message)) await db.auth.signOut(); if (db) login(e.message); else show(h('p', { class: 'pad err' }, e.message)); }
 }
-const TABS = [['overview', 'Overview'], ['students', 'Students'], ['topics', 'Topics'], ['messages', 'Requests and feedback'], ['access', 'Free access']];
+const TABS = [['overview', 'Overview'], ['students', 'Students'], ['topics', 'Topics'], ['quiz', 'Class quiz'], ['messages', 'Requests and feedback'], ['access', 'Free access']];
 function draw() {
   const waiting = D.messages.filter(m => !m.handled_at).length;
   const main = h('main', {});
@@ -156,6 +156,32 @@ const VIEWS = {
       card('Most missed questions', 'Tried by at least two students. A question nearly everyone misses may be worded badly.', T.questions.length
         ? table(['Question', 'Topic', h('th', { class: 'n' }, 'Missed')], T.questions.map(q => h('tr', {}, h('td', {}, q.stem || q.question_id), h('td', {}, q.topic), num(`${q.missed} of ${q.answers}`)))) : h('p', { class: 'mute' }, 'Nothing yet.'))];
   },
+  quiz() {
+    const all = groups().filter(g => D.quiz.rows.some(r => r.group === g) || D.access.some(a => a.group_name === g && a.level !== 'Paramedic'));
+    if (F.quizGroup === null) F.quizGroup = all.length === 1 ? all[0] : '';
+    const g = F.quizGroup, rows = D.quiz.rows.filter(r => !g || r.group === g), both = rows.filter(r => r.before && r.after);
+    const isOpen = !!D.quiz.open[g], share = (list, k) => { const t = list.reduce((n, r) => n + r[k].total, 0); return t ? list.reduce((n, r) => n + r[k].correct, 0) / t : null; };
+    const b = share(both, 'before'), a = share(both, 'after'), p = x => x == null ? '–' : Math.round(x * 100) + '%';
+    const diff = (x, y) => { const d = Math.round(y * 100) - Math.round(x * 100); return (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d); };
+    const areas = {};
+    for (const r of both) for (const k of ['before', 'after']) for (const x of r[k].answers) { const t = (areas[x.area] ??= { before: [0, 0], after: [0, 0] })[k]; t[0] += x.ok; t[1]++; }
+    const rate = t => t[1] ? t[0] / t[1] : 0;
+    const toggle = () => (isOpen || confirm(`Open the second quiz for ${g}? Anyone who hasn’t taken the first quiz won’t be able to take it after this.`)) && act(() => call('admin_open_quiz', { grp: g, is_open: !isOpen }));
+    return [h('div', { class: 'filters' }, groupPicker(g, v => { F.quizGroup = v; draw(); })),
+      card('Did the app help?', 'EMTs and Advanced EMTs on free access take 20 questions before they start and 20 matching ones after. Nobody sees the answers until both are done. Half the class gets version A first and half gets version B.',
+        g ? [h('p', {}, isOpen ? `The second quiz is open for ${g}.` : `The second quiz is closed for ${g}. Open it when the class is ready to finish.`),
+          h('button', { class: isOpen ? 'btn sec' : 'btn', onclick: toggle }, isOpen ? 'Close the second quiz' : 'Open the second quiz')] : h('p', { class: 'mute' }, all.length ? 'Pick a group to open its second quiz.' : 'Add your class under Free access first.')),
+      h('div', { class: 'tiles' }, tile('Took the first quiz', `${rows.filter(r => r.before).length} of ${rows.length}`), tile('Took both', String(both.length)),
+        tile('Average before', p(b), both.length ? 'students who took both' : ''), tile('Average after', p(a), both.length ? `${diff(b, a)} points` : ''),
+        tile('Did better the second time', both.length ? `${both.filter(r => r.after.correct / r.after.total > r.before.correct / r.before.total).length} of ${both.length}` : '–')),
+      both.length > 0 && card('By area', 'Students who took both. With a small class, a few points either way can be chance.', table(['Area', h('th', { class: 'n' }, 'Before'), h('th', { class: 'n' }, 'After'), h('th', { class: 'n' }, 'Change')],
+        Object.entries(areas).sort().map(([n, t]) => h('tr', {}, h('td', {}, n), num(p(rate(t.before))), num(p(rate(t.after))), num(diff(rate(t.before), rate(t.after))))))),
+      card('Student by student', null, rows.length ? table(['Student', 'Level', h('th', { class: 'n' }, 'Before'), h('th', { class: 'n' }, 'After'), h('th', { class: 'n' }, 'Change'), h('th', { class: 'n' }, 'Practiced in between')],
+        rows.map(r => { const s = D.students.find(x => x.id === r.id), d = r.before && r.after && r.after.correct - r.before.correct;
+          return h('tr', {}, h('td', {}, s ? nameBtn(s) : r.name || r.email, r.practiced_before > 0 && h('div', { class: 'mute small' }, `Practiced ${plural(r.practiced_before, 'question')} before the first quiz`)), h('td', { class: 'nw' }, level(r.level)),
+            num(r.before ? `${r.before.correct} of ${r.before.total}` : 'Not yet'), num(r.after ? `${r.after.correct} of ${r.after.total}` : 'Not yet'), num(d == null ? '–' : (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d)), num(r.before ? plural(r.practiced, 'question') : '–')); }))
+        : h('p', { class: 'mute' }, 'Nobody has signed in yet.'))];
+  },
   messages() {
     const KIND = { request: 'Video request', report: 'Question report', feedback: 'Feedback' };
     const rows = D.messages.filter(m => F.kind === 'all' || (F.kind === 'open' ? !m.handled_at : m.kind === F.kind));
@@ -189,11 +215,12 @@ const act = async f => { try { await f(); await load(); } catch (e) { oops(e.mes
 const nameBtn = x => h('button', { class: 'name', onclick: e => { e.stopPropagation(); go(x); } }, x.name || x.email);
 async function go(x) { try { open = { ...x, more: await call('admin_student', { sid: x.id }) }; draw(); scrollTo(0, 0); } catch (e) { oops(e.message); } }
 function student() {
-  const x = open, m = x.more, notes = D.messages.filter(y => y.user_id === x.id);
+  const x = open, m = x.more, q = D.quiz.rows.find(r => r.id === x.id), notes = D.messages.filter(y => y.user_id === x.id);
   return [h('button', { class: 'btn link', onclick: () => { open = null; draw(); } }, '← Back'),
     card(x.name || x.email, `${x.name ? x.email + ' · ' : ''}${level(x.level)} · ${plan(x)} · joined ${day(x.joined_at)} · last opened ${ago(x.last_seen_at).toLowerCase()}`),
     h('div', { class: 'tiles' }, tile('Questions answered', x.answers.toLocaleString(), `${x.answers_week} in the last 7 days`), tile('Correct', pct(x.correct, x.answers)),
-      x.level === 'Paramedic' && tile('Ready to test', x.readiness == null ? 'Not yet' : Math.round(x.readiness * 100) + '%', x.readiness == null ? 'Unlocks after core prep and cases' : ''), tile('Cases done', String(x.cases_done), x.cases_needed ? `${x.cases_needed} needed` : ''), tile('Diagnostic', x.diagnostic_at ? 'Done' : 'Not yet')),
+      x.level === 'Paramedic' && tile('Ready to test', x.readiness == null ? 'Not yet' : Math.round(x.readiness * 100) + '%', x.readiness == null ? 'Unlocks after core prep and cases' : ''), tile('Cases done', String(x.cases_done), x.cases_needed ? `${x.cases_needed} needed` : ''), tile('Diagnostic', x.diagnostic_at ? 'Done' : 'Not yet'),
+      q?.before && tile('Class quiz', q.after ? `${q.before.correct} → ${q.after.correct}` : String(q.before.correct), q.after ? `before and after, of ${q.after.total}` : `first quiz, of ${q.before.total}`)),
     card('Topic by topic', 'Share of answers that were correct, weakest first', m.topics.length ? bars(m.topics.map(t => ({ name: t.topic, value: t.correct / t.answers, note: plural(t.answers, 'answer') }))) : h('p', { class: 'mute' }, 'No answers yet.')),
     m.weeks.length > 0 && card('Week by week', null, table(['Week of', h('th', { class: 'n' }, 'Answered'), h('th', { class: 'n' }, 'Correct')], m.weeks.map(w => h('tr', {}, h('td', {}, day(w.week)), num(w.answers), num(pct(w.correct, w.answers)))))),
     m.cases.length > 0 && card('Case studies', null, table(['Case', 'When', h('th', { class: 'n' }, 'Score')], m.cases.map(c => h('tr', {}, h('td', {}, c.title), h('td', { class: 'nw' }, ago(c.done_at)), num(Math.round(c.score * 100) + '%'))))),
