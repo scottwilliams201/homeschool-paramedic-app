@@ -19,6 +19,7 @@ import { Paywall } from './src/screens/Paywall';
 import { Cases, freeCase } from './src/screens/Cases';
 import { Drugs } from './src/screens/Drugs';
 import { GameScreen } from './src/screens/Game';
+import { ClassGame } from './src/screens/ClassGame';
 import { Game } from './src/games/engine';
 import { SignIn, Profile } from './src/screens/SignIn';
 import { AccountProvider, useAccount } from './src/account';
@@ -57,6 +58,7 @@ function Main({ signIn }: { signIn: () => void }) {
   const [reqTopic, setReqTopic] = useState<string | undefined>();
   const [kase, setKase] = useState<Case | null>(null);
 
+  const [inClass, setInClass] = useState(false);
   const [game, setGame] = useState<Game | null>(null);
   const [drugs, setDrugs] = useState(false);
 
@@ -74,6 +76,7 @@ function Main({ signIn }: { signIn: () => void }) {
   const diag = () => start(diagnostic(log, CONFIG.freeDiagnosticSize), 'Diagnostic', 'diag');
 
   if (paywall) return <Paywall close={() => setPaywall(false)} signIn={signIn} />;
+  if (inClass) return <ClassGame close={() => setInClass(false)} />;
   if (game) return <GameScreen game={game} close={() => setGame(null)} signIn={signIn} />;
   if (drugs) return <Drugs close={() => setDrugs(false)} needPro={needPro} openGame={setGame} />;
   if (kase) return <CasePlayer key={kase.id} c={kase} close={() => { setKase(null); setTab('cases'); }} />;
@@ -89,7 +92,7 @@ function Main({ signIn }: { signIn: () => void }) {
   return (
     <View style={s.fill}>
       <View style={s.fill}>
-        {tab === 'home' && <Home nav={nav} startSmart={smart} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} openRequest={() => { setReqTopic(undefined); setTab('request'); }} openGame={setGame} openDrugs={() => setDrugs(true)} signIn={signIn} />}
+        {tab === 'home' && <Home nav={nav} startSmart={smart} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} openRequest={() => { setReqTopic(undefined); setTab('request'); }} openGame={setGame} openDrugs={() => setDrugs(true)} openClass={() => setInClass(true)} signIn={signIn} />}
         {tab === 'cases' && <Cases pro={pro} open={c => { if (c.id === freeCase() || needPro()) setKase(c); }} />}
         {tab === 'topics' && <Topics nav={nav} />}
         {tab === 'videos' && <Videos nav={nav} openRequest={() => { setReqTopic(undefined); setTab('request'); }} />}

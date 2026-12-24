@@ -13,7 +13,7 @@ import { confirm } from '../dialog';
 import { Chip } from './Home';
 
 const L = 'ABCD';
-const PIXEL = 'PressStart2P';       // the arcade lettering on the high score board
+export const PIXEL = 'PressStart2P';       // the arcade lettering on the high score board
 const native = Platform.OS !== 'web';
 const n = (x: number) => x.toLocaleString();
 
@@ -156,7 +156,7 @@ function Clock({ stopped, low }: { stopped: boolean; low: boolean }) {
 
 // A six-second strip. On a phone it is split into two rows so the P waves stay big enough to read without scrolling.
 // With sweep, it draws in from the left like a monitor.
-function Tracing({ xml, sweep }: { xml: string; sweep?: boolean }) {
+export function Tracing({ xml, sweep }: { xml: string; sweep?: boolean }) {
   const { width: win } = useWindowDimensions();
   const [w, setW] = useState(0);
   const reveal = useRef(new Animated.Value(sweep ? 0 : 1)).current;

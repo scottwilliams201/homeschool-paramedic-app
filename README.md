@@ -32,6 +32,14 @@ Set up a new Supabase project:
 EMT and Advanced EMT students get the items marked `track: refresher` once those are in the bank (`scripts/build-bank.js`
 reads the main `refresher/` files). Until then they see the paramedic questions.
 
+## Class games
+
+An instructor opens the app in a browser on a computer, picks Class game on the home screen, chooses any listed game and projects it.
+Students sign in on their phones and join with the six-digit code. The big screen shows the question; the phones are the answer pads.
+Teams are the three shifts, A, B and C; a shift's score is its players' average, so a small shift isn't at a disadvantage.
+Hosting is limited to the `instructors` table by `can_host()`. The database holds the answers and does the timing, and phones ask it
+for news about once a second, so 40 players make roughly 40 small requests a second. Class points don't go on the high score boards.
+
 ## Games
 
 Timed games on the home screen: ten questions, 20 seconds each. `src/games/engine.ts` holds the rules and says what a game needs,
