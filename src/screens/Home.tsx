@@ -7,7 +7,9 @@ import { TOPICS, QUESTIONS } from '../bank';
 import { useStore } from '../store';
 import { TopicRow, Nav } from '../TopicRow';
 
-export function Home({ nav, startSmart, startDiag, startArea, openCases }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void }) {
+export const INTRO = 'Study at your own pace, on your own schedule. Homeschool Paramedic works like a personal tutor: it learns which topics you have down and which ones are tripping you up, then gives you the questions and instructor videos you need next. If a topic still doesn’t click, request a video and your instructor will make it.';
+
+export function Home({ nav, startSmart, startDiag, startArea, openCases, openRequest }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void }) {
   const { log, caseLog } = useStore();
   const any = Object.keys(log).length > 0;
   const r = useMemo(() => readiness(log, caseLog), [log, caseLog]);
@@ -23,6 +25,12 @@ export function Home({ nav, startSmart, startDiag, startArea, openCases }: { nav
         <Image source={require('../../assets/logo.png')} style={{ width: 46, height: 49 }} accessibilityIgnoresInvertColors />
         <Text style={s.brand}>Homeschool Paramedic</Text>
       </Row>
+      {!any && (
+        <Card style={{ borderColor: C.blue, marginTop: 0, marginBottom: 14 }}>
+          <Text style={s.kicker}>Your personal paramedic tutor</Text>
+          <T style={{ marginTop: 6 }}>{INTRO}</T>
+        </Card>
+      )}
       <H1>{any ? 'Here’s where you stand.' : 'Find your weak spots before the registry exam does.'}</H1>
       <T mute>{any ? 'Your tutor picks your next questions from your weakest and untested topics.' : 'Start with the free 20-question diagnostic. It covers all five exam areas and shows where to study first.'}</T>
 
@@ -76,6 +84,12 @@ export function Home({ nav, startSmart, startDiag, startArea, openCases }: { nav
         <H2>Work on these next</H2>
         {weak.length ? weak.map((t, i) => <TopicRow key={t.name} name={t.name} nav={nav} first={i === 0} />)
           : <T mute>{any ? 'Nothing weak right now. Keep practicing to cover untested topics.' : 'No answers yet. Take the diagnostic to find your starting point.'}</T>}
+      </Card>
+
+      <Card>
+        <H2>Stuck on a topic?</H2>
+        <T mute>Ask for a video and your instructor will explain it. The topics students ask for most get made first.</T>
+        <Btn kind="sec" title="Request a video" onPress={openRequest} style={{ marginTop: 10 }} />
       </Card>
 
       <Card>

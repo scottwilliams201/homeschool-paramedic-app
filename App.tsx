@@ -68,7 +68,7 @@ function Main() {
   return (
     <View style={s.fill}>
       <View style={s.fill}>
-        {tab === 'home' && <Home nav={nav} startSmart={smart} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} />}
+        {tab === 'home' && <Home nav={nav} startSmart={smart} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} openRequest={() => { setReqTopic(undefined); setTab('request'); }} />}
         {tab === 'cases' && <Cases pro={pro} open={c => { if (c.id === FREE_CASE || needPro()) setKase(c); }} />}
         {tab === 'topics' && <Topics nav={nav} />}
         {tab === 'videos' && <Videos nav={nav} openRequest={() => { setReqTopic(undefined); setTab('request'); }} />}
