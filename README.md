@@ -32,6 +32,12 @@ Set up a new Supabase project:
 EMT and Advanced EMT students get the items marked `track: refresher` once those are in the bank (`scripts/build-bank.js`
 reads the main `refresher/` files). Until then they see the paramedic questions.
 
+## Browser version
+
+`npm run build:web -- <folder>` builds the app for homeschoolparamedic.com/app/. Copy the result to `app/` in the website.
+It uses the same accounts. There is no way to pay in it, so students need to be on the free access list for full access.
+The question bank is part of the page's code, so anyone who can open the page could dig the questions out of it.
+
 ## Class games
 
 An instructor opens the app in a browser on a computer, picks Class game on the home screen, chooses any listed game and projects it.

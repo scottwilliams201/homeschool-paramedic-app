@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Image, StyleSheet, Pressable } from 'react-native';
+import { View, Text, Image, Platform, StyleSheet, Pressable } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { C } from '../theme';
 import { Screen, H1, T, Btn, Card, Row } from '../ui';
@@ -58,7 +58,7 @@ export function Paywall({ close, signIn }: { close: () => void; signIn: () => vo
         </Card>
       )}
       {pkgs.length === 0 ? (
-        <Card style={{ alignItems: 'center' }}><T mute>Loading prices from the App Store…</T></Card>
+        <Card style={{ alignItems: 'center' }}><T mute>{Platform.OS === 'web' ? 'You can’t subscribe in the browser version. If your instructor gave you access, sign in with the email they have for you.' : 'Loading prices from the App Store…'}</T></Card>
       ) : pkgs.map((p, i) => {
         const per = PERIOD[p.packageType];
         const on = i === sel;
@@ -78,9 +78,11 @@ export function Paywall({ close, signIn }: { close: () => void; signIn: () => vo
           </Pressable>
         );
       })}
+      {Platform.OS !== 'web' && <>
       <Btn title={busy ? 'Working…' : sub ? 'Subscribe' : 'Unlock everything'} disabled={busy || !available}
         onPress={async () => { if (!pkg) return; const err = await buy(pkg); if (err) say('Purchase', err); }} style={{ marginTop: 16 }} />
       <Btn kind="sec" title="Restore purchases" disabled={busy} onPress={async () => say(await restore())} style={{ marginTop: 10 }} />
+      </>}
       {sub && (
         <T small mute style={{ marginTop: 14 }}>
           Payment is charged to your Apple Account at confirmation. The subscription renews automatically at {price} per {period} unless you cancel at least 24 hours before the end of the current period. Manage or cancel any time in your iPhone Settings under your name, then Subscriptions.
