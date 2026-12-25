@@ -82,7 +82,7 @@ function Main({ signIn }: { signIn: () => void }) {
       onDone={r => { if (session.kind === 'diag' && r.length) setDiagnosticDone(); if (r.length) setResults(r); else setSession(null); }} />
   );
   if (session && results) return (
-    <Results results={results} label={session.label} isDiag={session.kind === 'diag'} pro={pro} nav={nav}
+    <Results openGame={setGame} results={results} label={session.label} isDiag={session.kind === 'diag'} pro={pro} nav={nav}
       again={smart} home={() => { setSession(null); setResults(null); setTab('home'); }} upgrade={() => setPaywall(true)} />
   );
 
@@ -91,7 +91,7 @@ function Main({ signIn }: { signIn: () => void }) {
       <View style={s.fill}>
         {tab === 'home' && <Home nav={nav} startSmart={smart} startDiag={diag} startArea={(a, n) => start(pick(log, n, q => q.area === a), a)} openCases={() => setTab('cases')} openRequest={() => { setReqTopic(undefined); setTab('request'); }} openGame={setGame} openClass={() => setInClass(true)} signIn={signIn} />}
         {tab === 'cases' && <Cases pro={pro} open={c => { if (c.id === freeCase() || needPro()) setKase(c); }} />}
-        {tab === 'topics' && <Topics nav={nav} />}
+        {tab === 'topics' && <Topics nav={nav} openGame={setGame} />}
         {tab === 'videos' && <Videos nav={nav} openRequest={() => { setReqTopic(undefined); setTab('request'); }} />}
         {tab === 'request' && <Request preset={reqTopic} />}
         {tab === 'settings' && <Settings upgrade={() => setPaywall(true)} signIn={signIn} />}

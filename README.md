@@ -52,6 +52,10 @@ Timed games on the home screen: ten questions, 20 seconds each. `src/games/engin
 `src/screens/Game.tsx` plays any of them, and `src/games/index.ts` lists them. A new game is one file with its questions, a line in
 that list, and its name in `GAMES` in `dashboard/app.js`. Beat the Monitor uses every approved rhythm-strip question in the bank.
 
+`src/games/review.ts` makes a review game for each of the five areas at each level. It unlocks once a student has answered 60% of
+the area's questions (`FINISH_SHARE`) and opens from the topic list or the results screen. EMTs and Advanced EMTs get theirs once
+their refresher questions are approved and in the bank.
+
 Each game id has its own high score board. Boards need accounts; without them each player only sees their own best. Points are
 worked out in the database (`round_points`) with the same rule as the engine, but the phone says which answers were right, so
 treat scores as friendly competition, not a grade. Players enter three initials to get on the board, and can choose to show
