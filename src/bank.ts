@@ -46,6 +46,10 @@ export function applyLevel(l: Level) {
 }
 applyLevel('Paramedic');
 
+// Six-second rhythm strips for Beat the Monitor, open to every level. 12-leads are too wide to read against a clock.
+const wide = (xml?: string) => { const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(xml || ''); return !!m && +m[1] / +m[2] > 4; };
+export const STRIPS = data.questions.filter(q => q.type === 'ecg' && q.choices.length === 4 && wide(ECG[q.image!]));
+
 // Every question in the bank at any level, for the instructor dashboard's "most missed" list.
 export const questionIndex = () => [...data.questions, ...(data.cases || []).flatMap(c => c.phases.flatMap(p => p.items))]
   .map(q => ({ id: q.id, stem: q.stem, topic: q.topic, area: q.area }));

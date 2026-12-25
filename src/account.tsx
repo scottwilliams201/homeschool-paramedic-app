@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { backend } from './backend';
 import { newId, Outbox, useStore } from './store';
+import { Board, Tag } from './games/engine';
 import { readiness } from './model';
 import { applyLevel, BANK_VERSION, Level, questionIndex, REFRESHER } from './bank';
 
@@ -17,12 +18,15 @@ interface AState {
   levelLocked: boolean;             // set by the instructor for the whole class
   freeAccess: boolean;              // on the instructor's free access list
   group: string | null;
+  instructor: boolean;              // may host class games
   needsProfile: boolean;            // signed in, but we don't know their name yet
   sendCode: (email: string) => Promise<string | null>;                  // these return an error message, or null
   verifyCode: (email: string, code: string) => Promise<string | null>;
   passwordSignIn: (email: string, password: string) => Promise<string | null>;
   saveProfile: (p: { name?: string; level?: Level }) => void;
   sendMessage: (kind: 'request' | 'report' | 'feedback', subject: string, body: string) => boolean; // false when signed out
+  highScores: (game: string, week: boolean) => Promise<Board | null>;                 // null when it can't be reached
+  setPlayer: (t: Tag) => Promise<string | null>;                       // how you show on every board; an error message, or null
   signOut: () => Promise<string | null>;
   deleteAccount: () => Promise<string | null>;
 }
@@ -68,9 +72,9 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
     if (!backend || !who) return;
     for (;;) {
       const s = storeRef.current, o = s.outbox.current;
-      const sent: Outbox = { answers: o.answers.slice(0, BATCH), cases: o.cases.slice(0, BATCH), messages: o.messages.slice(0, 50), profile: { ...o.profile }, reset: o.reset };
-      const last = sent.answers.length === o.answers.length && sent.cases.length === o.cases.length && sent.messages.length === o.messages.length;
-      const p: Record<string, unknown> = { ...sent.profile, platform: Platform.OS, answers: sent.answers, cases: sent.cases, messages: sent.messages, reset: !!sent.reset };
+      const sent: Outbox = { answers: o.answers.slice(0, BATCH), cases: o.cases.slice(0, BATCH), messages: o.messages.slice(0, 50), rounds: o.rounds.slice(0, 50), profile: { ...o.profile }, reset: o.reset };
+      const last = sent.answers.length === o.answers.length && sent.cases.length === o.cases.length && sent.messages.length === o.messages.length && sent.rounds.length === o.rounds.length;
+      const p: Record<string, unknown> = { ...sent.profile, platform: Platform.OS, answers: sent.answers, cases: sent.cases, messages: sent.messages, rounds: sent.rounds, reset: !!sent.reset };
       if (last && withStats) {
         const r = readiness(s.log, s.caseLog);
         p.stats = { diagnostic: s.diagnosticDone, readiness: REFRESHER ? null : r.pct, coreDone: r.coreAnswered, coreNeeded: r.coreNeeded, casesDone: r.casesDone, casesNeeded: r.casesNeeded };
@@ -168,6 +172,21 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
     return true;
   }, []);
 
+  // Sends a round that has just finished before asking, so the board includes it.
+  const highScores = useCallback(async (game: string, week: boolean) => {
+    try {
+      if (storeRef.current.outbox.current.rounds.length) await sync();
+      const { data, error } = await backend!.rpc('high_scores', { game, week });
+      return error ? null : data as Board;
+    } catch { return null; }
+  }, [sync]);
+  const setPlayer = useCallback(async (t: Tag) => {
+    try {
+      const { error } = await backend!.rpc('set_player', { p_initials: t.initials, p_city: t.city, p_state: t.state });
+      return !error ? null : error.code === '22023' ? 'Those initials aren’t allowed. Try different ones.' : OFFLINE;
+    } catch { return OFFLINE; }
+  }, []);
+
   const forget = async () => {
     await backend!.auth.signOut({ scope: 'local' }).catch(() => {});
     setSession(null); setAccess(null); setName(''); setLinkedTo(null); setLevelState('Paramedic');
@@ -188,6 +207,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
   return <Ctx.Provider value={{
     enabled: !!backend, loading, user: session ? { id: session.user.id, email: session.user.email || '' } : null, name, level,
     levelLocked: !!uid && !!access?.levelLocked, freeAccess, group: uid ? access?.group ?? null : null, needsProfile: linked && !name,
-    sendCode, verifyCode, passwordSignIn, saveProfile, sendMessage, signOut, deleteAccount,
+    instructor: !!uid && !!access?.instructor,
+    sendCode, verifyCode, passwordSignIn, saveProfile, sendMessage, highScores, setPlayer, signOut, deleteAccount,
   }}>{children}</Ctx.Provider>;
 }
