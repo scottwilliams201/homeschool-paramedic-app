@@ -19,7 +19,7 @@ const OFFLINE = 'Could not connect. Check your internet connection and try again
 const WHY = { code: 'That code didn’t work. Check the big screen.', host: 'You’re hosting this game. To play too, sign in on your phone with a different email.', full: 'This game is full.', removed: 'The instructor removed you from this game.', name: 'Enter a name with at least one letter.' };
 
 export function ClassGame({ close }: { close: () => void }) {
-  useFonts({ [PIXEL]: require('@expo-google-fonts/press-start-2p/400Regular/PressStart2P_400Regular.ttf') });
+  useFonts({ [PIXEL]: require('../../assets/PressStart2P.ttf') });
   const { instructor, name, level } = useAccount();
   const [joined, setJoined] = useState<string | null>(null);
   const [room, setRoom] = useState<{ code: string; qs: LiveQ[] } | null>(null);

@@ -18,7 +18,7 @@ const native = Platform.OS !== 'web';
 const n = (x: number) => x.toLocaleString();
 
 export function GameScreen({ game, close, signIn }: { game: Game; close: () => void; signIn: () => void }) {
-  useFonts({ [PIXEL]: require('@expo-google-fonts/press-start-2p/400Regular/PressStart2P_400Regular.ttf') });
+  useFonts({ [PIXEL]: require('../../assets/PressStart2P.ttf') });
   const { bests, recordRound } = useStore();
   const best = bests[game.id] || 0;
   const [deck, setDeck] = useState<GameQ[] | null>(null);
