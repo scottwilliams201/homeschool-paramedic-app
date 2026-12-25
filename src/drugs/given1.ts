@@ -193,7 +193,7 @@ export const GIVEN_1: Med[] = [
   // ---- Breathing
   { id: 'oxygen', name: 'Oxygen', kind: 'given', level: 'EMT', group: 'Breathing',
     drugClass: 'Medical gas', mechanism: 'Raises the oxygen carried to the tissues',
-    uses: [{ key: 'hypoxia', text: 'Low oxygen saturation or signs of hypoxia', dose: 'Titrate to about 94% SpO2', wrongDoses: ['15 L/min for every patient', 'Titrate to about 80% SpO2', '2 L/min for every patient'] }],
+    uses: [{ key: 'hypoxia', text: 'Low oxygen saturation or signs of hypoxia', dose: 'Titrate to 94 to 98% SpO2', wrongDoses: ['15 L/min for every patient', 'Titrate to about 80% SpO2', '2 L/min for every patient'], source: 'nasemso' }],
     alsoFor: ['co-poisoning', 'arrest', 'opioid', 'anaphylaxis', 'bronchospasm', 'croup', 'chf', 'pe', 'cyanide', 'shock', 'cardiogenic', 'seizure', 'pulm-htn', 'hemorrhage', 'sepsis', 'altitude', 'hape', 'sah'], avoid: 'No absolute limit in a hypoxic patient. Avoid extra oxygen when levels are normal', effects: 'Dry nose, harm from too much for too long',
     tip: 'COPD target is usually 88 to 92%. Give high flow for carbon monoxide whatever the SpO2 says.' },
   { id: 'albuterol', name: 'Albuterol', brand: 'Ventolin, ProAir', kind: 'given', level: 'EMT', group: 'Breathing',

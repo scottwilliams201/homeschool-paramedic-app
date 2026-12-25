@@ -32,7 +32,7 @@ export const GIVEN_4: Med[] = [
     alsoFor: ['seizure-prevention', 'bipolar', 'migraine'], avoid: 'Pregnancy, liver disease', effects: 'High ammonia, sleepiness', tip: 'It rarely drops blood pressure, unlike fosphenytoin.' },
   { id: 'ziprasidone', name: 'Ziprasidone', brand: 'Geodon', kind: 'given', level: 'Paramedic', group: 'Seizures and behavior',
     drugClass: 'Atypical antipsychotic', mechanism: 'Blocks dopamine and serotonin, by IM shot for agitation',
-    uses: [{ key: 'agitation', text: 'Agitation in a patient with schizophrenia', dose: '10 to 20 mg IM', wrongDoses: ['1 mg IM', '100 to 200 mg IM', '10 to 20 mcg IM'] }],
+    uses: [{ key: 'agitation', text: 'Agitation in a patient with schizophrenia', dose: '20 mg IM', wrongDoses: ['2 mg IM', '200 mg IM', '20 mcg IM'], source: 'nasemso' }],
     alsoFor: ['psychosis', 'bipolar'], avoid: 'Long QT, recent heart attack', effects: 'Long QT, sleepiness', tip: 'A powder that takes time to mix, so plan ahead.' },
   { id: 'glycopyrrolate', name: 'Glycopyrrolate', brand: 'Robinul', kind: 'given', level: 'Critical care', group: 'Sedation and airway',
     drugClass: 'Anticholinergic', mechanism: 'Dries secretions without entering the brain',
