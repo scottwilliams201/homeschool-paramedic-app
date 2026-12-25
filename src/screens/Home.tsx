@@ -6,6 +6,7 @@ import { areaStat, readiness, topicStat, READY } from '../model';
 import { TOPICS, QUESTIONS, REFRESHER } from '../bank';
 import { useStore } from '../store';
 import { TopicRow, Nav } from '../TopicRow';
+import { DRUGS } from '../drugs';
 import { GAMES } from '../games';
 import { Game } from '../games/engine';
 import { useAccount } from '../account';
@@ -13,7 +14,7 @@ import { useFeedback } from '../Feedback';
 
 export const INTRO = 'Study at your own pace, on your own schedule. Homeschool Paramedic works like a personal tutor: it learns which topics you have down and which ones are tripping you up, then gives you the questions and instructor videos you need next. If a topic still doesn’t click, request a video and your instructor will make it.';
 
-export function Home({ nav, startSmart, startDiag, startArea, openCases, openRequest, openGame, openClass, signIn }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void; openGame: (g: Game) => void; openClass: () => void; signIn: () => void }) {
+export function Home({ nav, startSmart, startDiag, startArea, openCases, openRequest, openGame, openDrugs, openClass, signIn }: { nav: Nav; startSmart: () => void; startDiag: () => void; startArea: (area: string, n: number) => void; openCases: () => void; openRequest: () => void; openGame: (g: Game) => void; openDrugs: () => void; openClass: () => void; signIn: () => void }) {
   const { log, caseLog, bests } = useStore();
   const { enabled, user, freeAccess, instructor } = useAccount();
   const feedback = useFeedback();
@@ -115,6 +116,14 @@ export function Home({ nav, startSmart, startDiag, startArea, openCases, openReq
             : <Btn kind="sec" title={`Play ${g.title}`} onPress={() => openGame(g)} style={{ marginTop: 10 }} />}
         </Card>
       ))}
+
+      {DRUGS.length > 0 && (
+        <Card>
+          <H2>Drug library</H2>
+          <T mute>Look up a drug, run the flashcards, or play a medication game.</T>
+          <Btn kind="sec" title="Open the drug library" onPress={openDrugs} style={{ marginTop: 10 }} />
+        </Card>
+      )}
 
       <Card>
         <H2>Work on these next</H2>

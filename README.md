@@ -56,3 +56,11 @@ Each game id has its own high score board. Boards need accounts; without them ea
 worked out in the database (`round_points`) with the same rule as the engine, but the phone says which answers were right, so
 treat scores as friendly competition, not a grade. Players enter three initials to get on the board, and can choose to show
 their city and state. An instructor can take someone off the boards from the student's page on the dashboard.
+
+## Drug library and medication games
+
+`src/drugs` holds one record per drug. The drug library, flashcards and medication games (`src/games/meds.ts`) all read it.
+
+- Only ids listed in `src/drugs/approved.json` reach students. A game appears once 10 suitable drugs are approved.
+- `EXPO_PUBLIC_ALL_DRUGS=1 npx expo export -p web` builds a preview that includes unreviewed drugs. Never set it for a store build.
+- `node scripts/drug-review.js drugs.json` writes the data for the review page.

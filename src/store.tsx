@@ -38,6 +38,8 @@ interface State {
   setDiagnosticDone: () => void;
   bests: Record<string, number>;                        // best score in each game, by game id
   recordRound: (r: GameRound, total: number) => void;
+  known: Record<string, 1>;                             // flashcards marked "I know it", by drug id. Kept on this phone only
+  setKnown: (ids: string[], on: boolean) => void;
   outbox: React.MutableRefObject<Outbox>;
   outboxTick: number;                                   // goes up whenever something new needs sending
   queue: (change: (o: Outbox) => void) => void;
@@ -46,7 +48,7 @@ interface State {
   clearLocal: () => Promise<void>;                      // sign-out: leave nothing behind on the phone
 }
 
-const K = { log: 'psh.log.v1', reqs: 'psh.reqs.v1', videos: 'psh.videos.v1', diag: 'psh.diag.v1', cases: 'psh.cases.v1', outbox: 'psh.outbox.v1', bests: 'psh.bests.v1' };
+const K = { log: 'psh.log.v1', reqs: 'psh.reqs.v1', videos: 'psh.videos.v1', diag: 'psh.diag.v1', cases: 'psh.cases.v1', outbox: 'psh.outbox.v1', bests: 'psh.bests.v1', cards: 'psh.cards.v1' };
 const Ctx = createContext<State | null>(null);
 export const useStore = () => useContext(Ctx)!;
 
@@ -69,13 +71,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [diagnosticDone, setDiag] = useState(false);
   const [caseLog, setCaseLog] = useState<CaseLog>({});
   const [bests, setBests] = useState<Record<string, number>>({});
+  const [known, setKnownState] = useState<Record<string, 1>>({});
   const outbox = useRef<Outbox>(emptyOutbox());
   const [outboxTick, setTick] = useState(0);
 
   useEffect(() => {
     (async () => {
-      const [l, r, v, d, c, o, b] = await Promise.all([K.log, K.reqs, K.videos, K.diag, K.cases, K.outbox, K.bests].map(k => AsyncStorage.getItem(k).catch(() => null)));
-      setLog(safeParse(l, {})); setReqs(safeParse(r, {})); setVideos(httpsOnly(safeParse(v, {}))); setDiag(d === '1'); setCaseLog(safeParse(c, {})); setBests(safeParse(b, {}));
+      const [l, r, v, d, c, o, b, k] = await Promise.all([K.log, K.reqs, K.videos, K.diag, K.cases, K.outbox, K.bests, K.cards].map(k => AsyncStorage.getItem(k).catch(() => null)));
+      setLog(safeParse(l, {})); setReqs(safeParse(r, {})); setVideos(httpsOnly(safeParse(v, {}))); setDiag(d === '1'); setCaseLog(safeParse(c, {})); setBests(safeParse(b, {})); setKnownState(safeParse(k, {}));
       outbox.current = { ...emptyOutbox(), ...safeParse<Partial<Outbox>>(o, {}) };
       setReady(true);
       if (CONFIG.videosUrl) {
@@ -122,6 +125,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     beat([[r.game, total]]);
     queue(o => { o.rounds.push(r); });
   }, [queue, beat]);
+  const setKnown = useCallback((ids: string[], on: boolean) => setKnownState(prev => {
+    const next = { ...prev };
+    for (const id of ids) if (on) next[id] = 1; else delete next[id];
+    save(K.cards, next); return next;
+  }), []);
   const reset = useCallback(() => {
     setLog({}); setDiag(false); setCaseLog({});
     AsyncStorage.multiRemove([K.log, K.diag, K.cases]).catch(() => {});
@@ -144,10 +152,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [beat]);
   const clearLocal = useCallback(async () => {
     outbox.current = emptyOutbox();
-    setLog({}); setDiag(false); setCaseLog({}); setReqs({}); setBests({});
-    await AsyncStorage.multiRemove([K.log, K.diag, K.cases, K.reqs, K.outbox, K.bests]).catch(() => {});
+    setLog({}); setDiag(false); setCaseLog({}); setReqs({}); setBests({}); setKnownState({});
+    await AsyncStorage.multiRemove([K.log, K.diag, K.cases, K.reqs, K.outbox, K.bests, K.cards]).catch(() => {});
   }, []);
 
-  return <Ctx.Provider value={{ ready, log, record, reset, videos, reqs, addReq, diagnosticDone, setDiagnosticDone, caseLog, recordCase, bests, recordRound,
+  return <Ctx.Provider value={{ ready, log, record, reset, videos, reqs, addReq, diagnosticDone, setDiagnosticDone, caseLog, recordCase, bests, recordRound, known, setKnown,
     outbox, outboxTick, queue, settle, restore, clearLocal }}>{children}</Ctx.Provider>;
 }

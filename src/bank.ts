@@ -30,10 +30,12 @@ export let REFRESHER = false;      // true when showing EMT/AEMT content
 const fits = (x: { track?: string; level?: string }, l: Level) =>
   l === 'Paramedic' ? x.track !== 'refresher' : x.track === 'refresher' && (l === 'AEMT' || x.level === 'EMT');
 
+export let LEVEL: Level = 'Paramedic'; // the level the student chose or was assigned
 let current: Level | null = null;
 export function applyLevel(l: Level) {
   if (l === current) return;
   current = l;
+  LEVEL = l;
   // Until EMT-level questions are in the bank, EMTs see the paramedic questions rather than an empty app.
   const use: Level = data.questions.some(q => fits(q, l)) ? l : 'Paramedic';
   REFRESHER = use !== 'Paramedic';
