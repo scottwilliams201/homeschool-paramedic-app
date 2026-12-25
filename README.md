@@ -26,7 +26,7 @@ Set up a new Supabase project:
 2. Auth settings: keep "Confirm email" on, code length 6, both email templates as above, custom SMTP (Supabase's own mailer only sends a few emails an hour).
 3. Raise the auth email rate limit to at least 100 an hour before a whole class signs in at once.
 4. Put the project URL and public key in `app.json` and `dashboard/config.js`.
-5. Deploy both functions with their secrets, run `schedule.sql`, and point the RevenueCat webhook at `subscriptions`.
+5. Deploy both functions. Secrets: `SMTP_USER` and `SMTP_PASS` for idle-reminders, `REVENUECAT_WEBHOOK_SECRET` for subscriptions. Run `schedule.sql`, and point the RevenueCat webhook at `subscriptions`.
 6. For app store reviewers, add a user with a password in the Supabase dashboard and put that email on the free access list.
 
 EMT and Advanced EMT students get the items marked `track: refresher` once those are in the bank (`scripts/build-bank.js`
