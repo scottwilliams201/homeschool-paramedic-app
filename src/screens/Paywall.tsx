@@ -1,19 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Image, StyleSheet, Alert, Pressable } from 'react-native';
+import { View, Text, Image, StyleSheet, Pressable } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { C } from '../theme';
 import { Screen, H1, T, Btn, Card, Row } from '../ui';
 import { CONFIG } from '../config';
-import { QUESTIONS, TOPICS, CASES } from '../bank';
+import { QUESTIONS, TOPICS, CASES, REFRESHER } from '../bank';
+import { say } from '../dialog';
 import { usePurchases } from '../purchases';
+import { useAccount } from '../account';
 
 const PERIOD: Record<string, string> = { MONTHLY: 'month', ANNUAL: 'year', WEEKLY: 'week', THREE_MONTH: '3 months', SIX_MONTH: '6 months', TWO_MONTH: '2 months' };
 
-export function Paywall({ close }: { close: () => void }) {
+export function Paywall({ close, signIn }: { close: () => void; signIn: () => void }) {
   const { pkgs, available, buy, restore, busy, pro } = usePurchases();
   const [sel, setSel] = useState(0);
   useEffect(() => { if (sel >= pkgs.length) setSel(0); }, [pkgs.length, sel]);
   const pkg = pkgs[sel];
+  const { enabled, user } = useAccount();
   const period = pkg ? PERIOD[pkg.packageType] : undefined;
   const price = pkg?.product.priceString;
   const sub = !!period;
@@ -28,9 +31,9 @@ export function Paywall({ close }: { close: () => void }) {
   };
   const perks = [
     `All ${QUESTIONS.length} questions across ${TOPICS.length} topics, with rationales`,
-    `${CASES.length} exam-format case studies that unfold like the new paramedic exam`,
+    `${CASES.length} exam-format case studies that unfold ${REFRESHER ? 'one patient at a time' : 'like the new paramedic exam'}`,
     'Smart practice that drills your weakest topics',
-    'Your “Ready to test” score, weighted like the paramedic exam',
+    ...(REFRESHER ? [] : ['Your “Ready to test” score, weighted like the paramedic exam']),
     'Every instructor video, as they are released',
     'ECG strips, capnography, drag-and-drop and options-box questions',
   ];
@@ -48,6 +51,12 @@ export function Paywall({ close }: { close: () => void }) {
       <Card>
         {perks.map(p => <Row key={p} style={{ flexWrap: 'nowrap', marginVertical: 4, alignItems: 'flex-start' }}><Text style={s.tick}>✓</Text><T style={{ flex: 1 }}>{p}</T></Row>)}
       </Card>
+      {enabled && !user && (
+        <Card>
+          <T>Already have an account, or did your instructor give you access? Sign in first. It also keeps your subscription with you if you change phones.</T>
+          <Btn kind="sec" title="Sign in or create an account" onPress={signIn} style={{ marginTop: 10 }} />
+        </Card>
+      )}
       {pkgs.length === 0 ? (
         <Card style={{ alignItems: 'center' }}><T mute>Loading prices from the App Store…</T></Card>
       ) : pkgs.map((p, i) => {
@@ -70,8 +79,8 @@ export function Paywall({ close }: { close: () => void }) {
         );
       })}
       <Btn title={busy ? 'Working…' : sub ? 'Subscribe' : 'Unlock everything'} disabled={busy || !available}
-        onPress={async () => { if (!pkg) return; const err = await buy(pkg); if (err) Alert.alert('Purchase', err); }} style={{ marginTop: 16 }} />
-      <Btn kind="sec" title="Restore purchases" disabled={busy} onPress={async () => Alert.alert(await restore())} style={{ marginTop: 10 }} />
+        onPress={async () => { if (!pkg) return; const err = await buy(pkg); if (err) say('Purchase', err); }} style={{ marginTop: 16 }} />
+      <Btn kind="sec" title="Restore purchases" disabled={busy} onPress={async () => say(await restore())} style={{ marginTop: 10 }} />
       {sub && (
         <T small mute style={{ marginTop: 14 }}>
           Payment is charged to your Apple Account at confirmation. The subscription renews automatically at {price} per {period} unless you cancel at least 24 hours before the end of the current period. Manage or cancel any time in your iPhone Settings under your name, then Subscriptions.

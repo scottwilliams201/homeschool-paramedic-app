@@ -8,3 +8,26 @@ iPhone app (Expo / React Native). Built in Expo's cloud, so no Mac is needed.
   request endpoint, RevenueCat key) are in `app.json` under `expo.extra`.
 - Release: GitHub Actions tab, "iOS release", Run workflow. Needs the `EXPO_TOKEN` secret.
 - Purchases: RevenueCat entitlement `pro`; the paywall sells the current offering's first package.
+
+## Accounts, progress and the instructor dashboard
+
+Students sign in with a code sent to their email. The app works offline: answers wait on the phone and are sent
+when there is a signal. With `supabaseUrl` blank in `app.json`, the app runs without accounts.
+
+- `supabase/schema.sql`: tables, and the functions that are the only way in to them. The `instructors` table says who can open the dashboard.
+- `supabase/email-code.html`: the sign-in email. Use it for both the "Confirm signup" and "Magic Link" templates; the default ones have no code in them.
+- `supabase/functions/subscriptions`: RevenueCat webhook, records who is paying.
+- `supabase/functions/idle-reminders` + `supabase/schedule.sql`: daily email to paying students who have been away for two months.
+- `dashboard/`: the instructor dashboard, a static page. Goes on the website under `/instructor/`; put `_headers` at the site root.
+
+Set up a new Supabase project:
+
+1. Run `schema.sql`.
+2. Auth settings: keep "Confirm email" on, code length 6, both email templates as above, custom SMTP (Supabase's own mailer only sends a few emails an hour).
+3. Raise the auth email rate limit to at least 100 an hour before a whole class signs in at once.
+4. Put the project URL and public key in `app.json` and `dashboard/config.js`.
+5. Deploy both functions. Secrets: `SMTP_USER` and `SMTP_PASS` for idle-reminders, `REVENUECAT_WEBHOOK_SECRET` for subscriptions. Run `schedule.sql`, and point the RevenueCat webhook at `subscriptions`.
+6. For app store reviewers, add a user with a password in the Supabase dashboard and put that email on the free access list.
+
+EMT and Advanced EMT students get the items marked `track: refresher` once those are in the bank (`scripts/build-bank.js`
+reads the main `refresher/` files). Until then they see the paramedic questions.

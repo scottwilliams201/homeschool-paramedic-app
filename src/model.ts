@@ -1,5 +1,5 @@
 // Competency model carried over from the web tutor: recency-weighted Bayesian score per topic.
-import { QUESTIONS, TOPICS, CASES, Question } from './bank';
+import { QUESTIONS, TOPICS, CASES, ITEMS, Question } from './bank';
 import { AREAS } from './theme';
 
 export type Log = Record<string, number[]>; // question id -> last 5 results, 1 right, 0 wrong
@@ -8,12 +8,9 @@ export interface TopicStat { m: number; a: number; st: Status }
 
 const W = [0.6, 0.7, 0.8, 0.9, 1];
 
-// Every scored item: the core bank plus the items inside case studies.
-const ALL_ITEMS: Question[] = [...QUESTIONS, ...CASES.flatMap(c => c.phases.flatMap(p => p.items))];
-
 export function topicStat(log: Log, name: string): TopicStat {
   let c = 0, n = 0, a = 0;
-  for (const q of ALL_ITEMS) {
+  for (const q of ITEMS) {
     if (q.topic !== name) continue;
     const L = log[q.id] || []; const off = W.length - L.length;
     L.forEach((v, i) => { const w = W[off + i] * (0.8 + q.difficulty * 0.2); n += w; c += v * w; a++; });

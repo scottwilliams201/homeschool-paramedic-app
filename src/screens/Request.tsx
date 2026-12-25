@@ -1,15 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, Alert } from 'react-native';
+import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 import { C, AREAS, SHORT } from '../theme';
 import { Screen, H1, H2, T, Btn, Card } from '../ui';
 import { TOPICS } from '../bank';
 import { useStore } from '../store';
 import { sendRequest } from '../requests';
+import { useAccount } from '../account';
+import { say } from '../dialog';
 
 export const OTHER = 'Something else';
 
 export function Request({ preset }: { preset?: string }) {
   const { reqs, addReq, videos } = useStore();
+  const { sendMessage } = useAccount();
   const [topic, setTopic] = useState(preset || '');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -17,15 +20,15 @@ export function Request({ preset }: { preset?: string }) {
   useEffect(() => { if (preset) setTopic(preset); }, [preset]);
 
   const send = async () => {
-    if (!topic) { Alert.alert('Pick a topic first.'); return; }
-    if (topic === OTHER && !note.trim()) { Alert.alert('Describe the topic in the box first.'); return; }
+    if (!topic) { say('Pick a topic first.'); return; }
+    if (topic === OTHER && !note.trim()) { say('Describe the topic in the box first.'); return; }
     setBusy(true);
-    const how = await sendRequest(topic, note.trim());
+    const how = sendMessage('request', topic, note.trim()) ? 'sent' : await sendRequest(topic, note.trim());
     setBusy(false);
-    if (how === 'failed') { Alert.alert('Could not send', 'Please try again, or email us from the Settings tab.'); return; }
+    if (how === 'failed') { say('Could not send', 'Please try again, or email us from the Settings tab.'); return; }
     addReq(topic === OTHER ? `${OTHER}: ${note.trim().slice(0, 60)}` : topic, note.trim());
     setNote('');
-    if (how === 'sent') Alert.alert('Request sent', 'Thanks. Videos are made for the topics students ask for most.');
+    if (how === 'sent') say('Request sent', 'Thanks. Videos are made for the topics students ask for most.');
   };
 
   return (

@@ -6,7 +6,7 @@ import { Screen, T, Btn, Pill, Row } from '../ui';
 import { Question } from '../bank';
 import { isCorrect } from '../model';
 import { useStore } from '../store';
-import { reportQuestion } from '../requests';
+import { useFeedback } from '../Feedback';
 import { Strip } from '../ItemView';
 
 export interface Session { qs: Question[]; label: string; kind: 'diag' | 'practice' }
@@ -17,6 +17,7 @@ const L = 'ABCDEF';
 
 export function Quiz({ session, onDone, onRequest, needPro }: { session: Session; onDone: (r: Result[]) => void; onRequest: (t: string) => void; needPro: () => boolean }) {
   const { record, videos, reqs } = useStore();
+  const feedback = useFeedback();
   const [i, setI] = useState(0);
   const [sel, setSel] = useState<number[]>([]);
   const [ord, setOrd] = useState<number[] | null>(null);
@@ -29,7 +30,7 @@ export function Quiz({ session, onDone, onRequest, needPro }: { session: Session
 
   const grade = (s: number[], o: number[] | null) => {
     const good = isCorrect(q, s, o);
-    setOk(good); setDone(true); record(q.id, good); res.current.push({ q, ok: good });
+    setOk(good); setDone(true); record(q, good); res.current.push({ q, ok: good });
   };
   const tap = (k: number) => {
     if (done) return;
@@ -115,7 +116,7 @@ export function Quiz({ session, onDone, onRequest, needPro }: { session: Session
                   </>}
               </View>
             )}
-            <Btn kind="link" title="Report this question" onPress={() => reportQuestion(q.id, q.stem)} />
+            <Btn kind="link" title="Report this question" onPress={() => feedback({ kind: 'report', id: q.id, stem: q.stem })} />
           </View>
         )}
 

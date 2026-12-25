@@ -13,6 +13,9 @@ export const CONFIG = {
   // Optional endpoint that receives topic requests as JSON (POST). Falls back to email.
   requestsUrl: extra.requestsUrl || '',
   requestsKey: extra.requestsKey || '',
+  // Student accounts and progress (Supabase). Blank = the app works without accounts. The key is the public one.
+  supabaseUrl: extra.supabaseUrl || '',
+  supabaseKey: extra.supabaseKey || '',
   revenueCatIosKey: extra.revenueCatIosKey || '',
   revenueCatAndroidKey: extra.revenueCatAndroidKey || '',
   entitlement: 'pro',
