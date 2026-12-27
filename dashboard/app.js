@@ -21,7 +21,8 @@ const ago = t => {
   return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 30 ? `${d} days ago` : new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 };
 const day = (t, o) => new Date(t + (t.length === 10 ? 'T12:00' : '')).toLocaleDateString(undefined, o || { month: 'short', day: 'numeric' });
-const GAMES = { monitor: 'Beat the Monitor' };
+const GAMES = { monitor: 'Beat the Monitor', 'meds-emt': 'Know Your Meds (EMT)', 'meds-aemt': 'Know Your Meds (Advanced EMT)', 'meds-paramedic': 'Know Your Meds (paramedic)',
+  'doses-emt': 'Dose Check (EMT)', 'doses-aemt': 'Dose Check (Advanced EMT)', 'doses-paramedic': 'Dose Check (paramedic)', 'meds-critical': 'Critical Care Meds', 'meds-home': 'What’s in the Pill Bag?' };
 const level = l => l === 'AEMT' ? 'Advanced EMT' : l;
 const plan = s => s.paying ? (s.will_renew ? 'Paying' : 'Paying, cancelled') : s.free ? `Free: ${s.group}` : 'Not paying';
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
