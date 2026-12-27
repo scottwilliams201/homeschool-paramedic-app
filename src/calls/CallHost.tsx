@@ -22,6 +22,7 @@ export function CallHost({ code, calls, leave }: { code: string; calls: Call[]; 
         <CallBoard g={g} opensAt={opensAt} k={k} code={code} calls={calls} act={{
           share: (n, phase, shared) => send(() => live.share(code, n, phase, shared)),
           role: (seat, role) => send(() => live.role(code, seat, role)),
+          remove: p => confirm(`Remove ${p.name}?`, 'They can’t rejoin this game.', 'Remove', () => { send(() => live.remove(code, p.seat)); }),
           end: () => confirm('End this game?', 'Everyone will leave the call.', 'End game', () => { live.share(code, g.n, 'done', g.shared).catch(() => {}).then(leave); }),
           leave,
         }} />

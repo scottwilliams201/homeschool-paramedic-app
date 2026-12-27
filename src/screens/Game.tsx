@@ -1,6 +1,6 @@
 // Plays any timed game: ten questions against the clock, then the high score board.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
@@ -10,15 +10,15 @@ import { Board, cityOk, deal, Game, GameQ, Hit, ordinal, Player, points, SECONDS
 import { newId, useStore } from '../store';
 import { useAccount } from '../account';
 import { confirm } from '../dialog';
+import { Monitor, rowsFor } from '../Monitor';
 import { Chip } from './Home';
 
 const L = 'ABCD';
 export const PIXEL = 'PressStart2P';       // the arcade lettering on the high score board
-const native = Platform.OS !== 'web';
 const n = (x: number) => x.toLocaleString();
 
 export function GameScreen({ game, close, signIn }: { game: Game; close: () => void; signIn: () => void }) {
-  useFonts({ [PIXEL]: require('@expo-google-fonts/press-start-2p/400Regular/PressStart2P_400Regular.ttf') });
+  useFonts({ [PIXEL]: require('../../assets/PressStart2P.ttf') });
   const { bests, recordRound } = useStore();
   const best = bests[game.id] || 0;
   const [deck, setDeck] = useState<GameQ[] | null>(null);
@@ -119,7 +119,7 @@ function Round({ deck, done, quit }: { deck: GameQ[]; done: (h: Hit[]) => void; 
         <Text style={[s.sec, left <= 5 && !shown && { color: C.warn }]}>{left}</Text>
       </Row>
       <Text style={s.stem} accessibilityRole="header">{q.stem}</Text>
-      {q.strip && <Tracing xml={q.strip} sweep />}
+      {q.strip && (shown ? <Tracing xml={q.strip} /> : <Monitor xml={q.strip} />)}{/* the paper strip prints once it's called */}
       {q.choices.map((c, k) => {
         const good = shown && k === q.answer, bad = shown && k === picked && !good;
         return (
@@ -154,31 +154,18 @@ function Clock({ stopped, low }: { stopped: boolean; low: boolean }) {
   return <View style={s.clock}><Animated.View style={{ height: '100%', borderRadius: 5, backgroundColor: low ? C.warn : C.blue, width: v.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }} /></View>;
 }
 
-// A six-second strip. On a phone it is split into two rows so the P waves stay big enough to read without scrolling.
-// With sweep, it draws in from the left like a monitor.
-export function Tracing({ xml, sweep }: { xml: string; sweep?: boolean }) {
+// A six-second strip on paper. On a phone it is split into two rows, like the monitor.
+export function Tracing({ xml }: { xml: string }) {
   const { width: win } = useWindowDimensions();
   const [w, setW] = useState(0);
-  const reveal = useRef(new Animated.Value(sweep ? 0 : 1)).current;
-  useEffect(() => {
-    if (!sweep) return;
-    let gone = false;
-    AccessibilityInfo.isReduceMotionEnabled().catch(() => false).then(off => {
-      if (gone) return;
-      if (off) reveal.setValue(1);
-      else Animated.timing(reveal, { toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: native }).start();
-    });
-    return () => { gone = true; };
-  }, [sweep, reveal]);
   const [, W, H] = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(xml)!.map(Number);
-  const rows = win < 700 ? 2 : 1, part = W / rows;
+  const rows = rowsFor(win), part = W / rows;
   return (
     <View style={{ marginVertical: 10 }} accessible accessibilityRole="image" accessibilityLabel="Six-second EKG strip, lead II">
       <View style={s.strip} onLayout={e => setW(Math.floor(e.nativeEvent.layout.width))}>
         {w > 0 && Array.from({ length: rows }, (_, r) => (
           <View key={r} style={[{ overflow: 'hidden', width: w, height: w * H / part }, r > 0 && s.second]}>
             <SvgXml xml={xml.replace(/viewBox="[^"]+"/, `viewBox="${r * part} 0 ${part} ${H}"`)} width={w} height={w * H / part} />
-            {sweep && <Animated.View style={[s.cover, { width: w, transform: [{ translateX: reveal.interpolate({ inputRange: [r / rows, (r + 1) / rows], outputRange: [0, w], extrapolate: 'clamp' }) }] }]} />}
           </View>
         ))}
       </View>
@@ -307,7 +294,6 @@ const s = StyleSheet.create({
   stem: { color: C.ink, fontSize: 19, fontWeight: '700', lineHeight: 26, marginTop: 4 },
   strip: { borderRadius: 8, overflow: 'hidden', backgroundColor: '#fff7f7' },
   second: { borderTopWidth: 3, borderTopColor: C.bg },
-  cover: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: '#fff7f7' },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 2, borderColor: C.line, backgroundColor: C.panel2, borderRadius: 12, padding: 10, marginVertical: 4, minHeight: 56 },
   good: { borderColor: C.ok }, bad: { borderColor: C.bad },
   letter: { width: 34, height: 34, borderRadius: 8, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center' },

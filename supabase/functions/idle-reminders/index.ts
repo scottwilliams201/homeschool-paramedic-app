@@ -1,15 +1,16 @@
 // Runs once a day (see schedule.sql). Emails paying students who have not opened the app for two months,
 // so nobody keeps paying for something they forgot about. At most one email every two months per student.
-// Needs SMTP_USER and SMTP_PASS (a Google app password) and CRON_SECRET.
+// Needs the secrets SMTP_USER and SMTP_PASS (a Google app password). The daily job's own secret lives in the database.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import nodemailer from 'npm:nodemailer@7';
 import { reminder } from './email.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-const secret = Deno.env.get('CRON_SECRET');
 
 Deno.serve(async req => {
-  if (!secret || req.headers.get('x-cron-secret') !== secret) return new Response('no', { status: 401 });
+  const allowed = await db.rpc('is_cron_secret', { given: req.headers.get('x-cron-secret') ?? '' });
+  if (allowed.data !== true) return new Response('no', { status: 401 });
+  if (!Deno.env.get('SMTP_USER') || !Deno.env.get('SMTP_PASS')) return new Response('email is not set up', { status: 503 });
   const { data, error } = await db.rpc('idle_subscribers');
   if (error) { console.error(error); return new Response('failed', { status: 500 }); }
   const mail = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: Deno.env.get('SMTP_USER')!, pass: Deno.env.get('SMTP_PASS')! } });
