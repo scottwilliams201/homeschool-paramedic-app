@@ -50,7 +50,8 @@ for news about once a second, so 40 players make roughly 40 small requests a sec
 
 Timed games on the home screen: ten questions, 20 seconds each. `src/games/engine.ts` holds the rules and says what a game needs,
 `src/screens/Game.tsx` plays any of them, and `src/games/index.ts` lists them. A new game is one file with its questions, a line in
-that list, and its name in `GAMES` in `dashboard/app.js`. Beat the Monitor uses every approved rhythm-strip question in the bank.
+that list, and its name in `GAMES` in `dashboard/app.js`. Beat the Monitor uses every approved rhythm-strip question in the bank. `src/Monitor.tsx` plays the strip's own points as a
+live monitor trace, six seconds across; the paper strip shows once the question is answered.
 
 Each game id has its own high score board. Boards need accounts; without them each player only sees their own best. Points are
 worked out in the database (`round_points`) with the same rule as the engine, but the phone says which answers were right, so

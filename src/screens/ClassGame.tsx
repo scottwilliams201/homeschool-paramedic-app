@@ -13,6 +13,7 @@ import { useAccount } from '../account';
 import { confirm } from '../dialog';
 import { Chip } from './Home';
 import { PIXEL, Tracing } from './Game';
+import { Monitor } from '../Monitor';
 
 const L = 'ABCD';
 const OFFLINE = 'Could not connect. Check your internet connection and try again.';
@@ -223,7 +224,7 @@ function Host({ code, qs, leave }: { code: string; qs: LiveQ[]; leave: () => voi
           <Text style={x(32, { flex: 1 })} accessibilityRole="header">{q.stem}</Text>
           {!shown && <Text style={x(56, { color: left <= 5 ? C.warn : C.ink, minWidth: 80 * k, textAlign: 'right' })}>{left}</Text>}
         </Row>
-        {q.strip && <View style={{ width: '100%', maxWidth: 1150 * k, alignSelf: 'center' }}><Tracing key={g.n} xml={q.strip} sweep /></View>}
+        {q.strip && <View style={{ width: '100%', maxWidth: 1150 * k, alignSelf: 'center' }}>{shown ? <Tracing xml={q.strip} /> : <Monitor key={g.n} xml={q.strip} />}</View>}
         <View style={[s.grid, { gap: 14 * k, marginTop: 10 * k }]}>
           {q.choices.map((c, i) => {
             const good = shown && i === q.answer;
