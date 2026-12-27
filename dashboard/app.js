@@ -22,6 +22,8 @@ const ago = t => {
 };
 const day = (t, o) => new Date(t + (t.length === 10 ? 'T12:00' : '')).toLocaleDateString(undefined, o || { month: 'short', day: 'numeric' });
 const GAMES = { monitor: 'Beat the Monitor' };
+for (const [id, area] of Object.entries({ airway: 'Airway', cardiology: 'Cardiology', trauma: 'Trauma', medical: 'Medical & OB', operations: 'Operations' }))
+  for (const [end, who] of [['', 'paramedic'], ['-emt', 'EMT'], ['-aemt', 'Advanced EMT']]) GAMES[`review-${id}${end}`] = `${area} review (${who})`;
 const level = l => l === 'AEMT' ? 'Advanced EMT' : l;
 const plan = s => s.paying ? (s.will_renew ? 'Paying' : 'Paying, cancelled') : s.free ? `Free: ${s.group}` : 'Not paying';
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
