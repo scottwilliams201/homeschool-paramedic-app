@@ -8,7 +8,7 @@ import { C } from './theme';
 import { T } from './ui';
 
 const SIX = 6000;                   // ms for one trip: 25 mm/s, the same speed as the printed strip
-const BG = '#05080a', TRACE = '#3df08a', GRID = '#17302a';
+const BG = '#05080a', TRACE = '#3df08a', GRID = 'rgba(61,240,138,0.16)';
 const LIFT = 12;                    // moves the trace up a little so the deepest V-fib waves stay on the screen
 const native = Platform.OS !== 'web';
 
