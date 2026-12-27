@@ -127,7 +127,7 @@ export function Home({ nav, startSmart, startMisses, openQuiz, startDiag, startA
       {enabled && (
         <Card style={{ borderColor: C.blue }}>
           <H2>Class game</H2>
-          <T mute>{instructor ? 'Put a game on the big screen and let the class answer on their phones.' : 'Playing in class? Join with the code on the screen.'}</T>
+          <T mute>{instructor ? 'Put a patient or a rhythm on the big screen and work it as a class.' : 'Playing in class? Join with the code on the screen.'}</T>
           <Btn kind="sec" title={!user ? 'Sign in to join' : instructor ? 'Host or join' : 'Join a class game'} onPress={user ? openClass : signIn} style={{ marginTop: 10 }} />
         </Card>
       )}

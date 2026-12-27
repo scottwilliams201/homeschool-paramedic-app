@@ -1,5 +1,6 @@
-// Run the Call: a crew works one patient together. This file is the rules: who does what, how votes are
-// counted, and how the patient responds. It touches no screen and no database.
+// Run the Call: the whole class saves one patient, handed from shift to shift. This file is the rules: whose turn
+// it is, who does what, how votes are counted, and how the patient responds. It touches no screen and no database.
+// Shifts work together here and never compete, and there are no points: see Class games in the README before changing that.
 import raw from '../../assets/calls.json';
 import type { Level } from '../bank';
 import type { Seat, Shift } from '../live';
@@ -23,12 +24,26 @@ export const callsFor = (l: Level) => CALLS.filter(c => l !== 'EMT' || c.level =
 
 // What the host shares with every phone. The big screen can pick up from this alone after a reload.
 export type CrewId = Shift | 'all';
-export interface Crew { id: CrewId; health: number; log: (number | null)[][] }    // log[beat][role]: the choice the crew went with
-export interface Shared { stage: 'brief' | 'beat' | 'end'; call: string; beat: number; secs: number; crews: Crew[]; played: string[]; wins: Partial<Record<CrewId, number>> }
+export interface Shared {
+  stage: 'brief' | 'beat' | 'handoff' | 'end'; call: string; beat: number; secs: number;
+  turns: CrewId[];                    // who works each beat
+  health: number;
+  log: (number | null)[][];           // log[beat][role]: the choice that was made
+  played: string[];
+}
 export type Move = Partial<Record<Role, number>>;
 
-export const crewName = (id: CrewId) => id === 'all' ? 'The crew' : `${id} shift`;
+export const crewName = (id: CrewId) => id === 'all' ? 'Everyone' : `${id} shift`;
 export const crewOf = (p: { team?: Shift | null }): CrewId => p.team ?? 'all';
+export const onDuty = (turn: CrewId, p: { team?: Shift | null }) => turn === 'all' || crewOf(p) === turn;
+// Shifts take turns and all work the last beat together. `first` moves the opening shift along from call to call.
+export function turnsFor(beats: number, crews: CrewId[], first = 0): CrewId[] {
+  return Array.from({ length: beats }, (_, i) => i === beats - 1 || !crews.length ? 'all' : crews[(i + first) % crews.length]);
+}
+// If the shift that is up has nobody left in the room, someone who is there covers for it.
+export function cover(turn: CrewId, crews: CrewId[]): CrewId {
+  return turn === 'all' || crews.includes(turn) || !crews.length ? turn : crews.find(c => c > turn) ?? crews[0];
+}
 export const rolesOf = (role?: string | null) => ROLES.filter(r => (role || '').split(',').includes(r));
 
 // Hands out jobs, crew by crew. With `turn` everyone gets a fresh job, moved along by that much; without it people
@@ -52,7 +67,7 @@ export function assign(players: Pick<Seat, 'seat' | 'team' | 'role'>[], turn?: n
 }
 
 export const START = 60;
-// A key decision counts double, so a perfect call ends at exactly 100. Crew size never matters: each role makes one decision.
+// A key decision counts double, so a perfect call ends at exactly 100. Class size never matters: each job makes one decision.
 const WORTH = { right: 2, weak: -3, harm: -7, none: -5 };
 export const band = (health: number) => health >= 60 ? 0 : health >= 35 ? 1 : 2;
 
@@ -64,20 +79,14 @@ export function vote(players: Seat[], role: Role, choices: number): number | nul
   return picks.length ? picks.reduce((a, k) => count(k) > count(a) ? k : a) : null;
 }
 export const mark = (job: Job, pick: number | null) => pick == null ? 'none' as const : job.marks[pick];
-export function resolve(crew: Crew, beat: Beat, players: Seat[]): Crew {
-  const mine = players.filter(p => crewOf(p) === crew.id);
-  const picks = ROLES.map(r => vote(mine, r, beat.jobs[r].choices.length));
+export function resolve(sh: Shared, beat: Beat, players: Seat[]): Shared {
+  const crew = players.filter(p => onDuty(sh.turns[sh.beat], p));
+  const picks = ROLES.map(r => vote(crew, r, beat.jobs[r].choices.length));
   const change = ROLES.reduce((n, r, i) => n + WORTH[mark(beat.jobs[r], picks[i])] * (beat.jobs[r].key ? 2 : 1), 0);
-  return { ...crew, health: Math.max(0, Math.min(100, crew.health + change)), log: [...crew.log, picks] };
+  return { ...sh, health: Math.max(0, Math.min(100, sh.health + change)), log: [...sh.log.slice(0, sh.beat), picks] };
 }
-export const rightCount = (call: Call, crew: Crew) => crew.log.reduce((n, picks, b) => n + picks.filter((k, i) => mark(call.beats[b].jobs[ROLES[i]], k) === 'right').length, 0);
-// Best patient first; all crews tied for the best win.
-export function winners(crews: Crew[]): CrewId[] {
-  const top = Math.max(...crews.map(c => c.health));
-  return crews.filter(c => c.health === top).map(c => c.id);
-}
-// What a crew's monitor shows: how the last beat ended, unless the new scene changes it.
-export function vitals(call: Call, beat: number, crew: Crew): Vitals {
-  if (crew.log.length > beat) return call.beats[beat].ends[band(crew.health)].mon;
-  return call.beats[beat].mon ?? (beat ? call.beats[beat - 1].ends[band(crew.health)].mon : call.mon);
+// What the monitor shows: how the last beat ended, unless the new scene changes it.
+export function vitals(call: Call, { beat, health, log }: Pick<Shared, 'beat' | 'health' | 'log'>): Vitals {
+  if (log.length > beat) return call.beats[beat].ends[band(health)].mon;
+  return call.beats[beat].mon ?? (beat ? call.beats[beat - 1].ends[band(health)].mon : call.mon);
 }

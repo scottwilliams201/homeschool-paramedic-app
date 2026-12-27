@@ -1,22 +1,16 @@
 // Live class games: talking to the database, and keeping every screen on the same clock.
 import { useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
-import { GameQ } from './games/engine';
 
 export type Shift = 'A' | 'B' | 'C';
-export interface Team { team: Shift; players: number; points: number; rank: number }   // points: average per player
-export interface Seat { seat: number; name: string; team: Shift | null; role: string | null; move: unknown; points: number; rank: number }
+export interface Seat { seat: number; name: string; team: Shift | null; role: string | null; move: unknown }
 export interface LiveState {
   phase: 'lobby' | 'ask' | 'reveal' | 'done' | 'removed';
-  n: number; total: number; title: string; kind: string; shared: unknown; players: number; host: boolean;
-  opensIn: number | null;                                   // ms until the question opens; negative once it has
-  teams: Team[] | null;                                     // null when not playing by shift
-  // the big screen
-  answered?: number; picks?: number[] | null; list?: Seat[]; missed?: { n: number; right: number }[] | null;
-  // a phone
-  name?: string; team?: Shift | null; role?: string | null; move?: unknown; choices?: string[] | null; pick?: number | null; points?: number; rank?: number; answer?: number; gained?: number; streak?: number;
+  n: number; title: string; kind: string; shared: unknown; players: number; host: boolean;
+  opensIn: number | null;                                   // ms until the step opens; negative once it has
+  list?: Seat[];                                            // the big screen only
+  name?: string; team?: Shift | null; role?: string | null; move?: unknown;   // a phone only
 }
-export type LiveQ = Pick<GameQ, 'stem' | 'choices' | 'answer' | 'rationale' | 'strip'>;
 
 async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await backend!.rpc(name, args);
@@ -24,14 +18,10 @@ async function call<T>(name: string, args: Record<string, unknown> = {}): Promis
   return data as T;
 }
 export const live = {
-  start: (game: string, title: string, qs: GameQ[], teams: boolean) => call<string>('live_start', { p_game: game, p_title: title, p_teams: teams,
-    p_questions: qs.map(({ stem, choices, answer, rationale, strip }): LiveQ => ({ stem, choices, answer, rationale, strip })) }),
-  hosting: () => call<{ code: string; kind: string; title: string; questions: LiveQ[] } | null>('live_hosting'),
-  move: (code: string, n: number, phase: 'ask' | 'reveal' | 'done') => call<null>('live_move', { p_code: code, p_n: n, p_phase: phase }),
+  hosting: () => call<{ code: string; kind: string; title: string } | null>('live_hosting'),
   remove: (code: string, seat: number) => call<null>('live_remove', { p_code: code, p_seat: seat }),
   join: (code: string, name: string, team: Shift | null) => call<'code' | 'host' | 'full' | 'removed' | 'name' | 'team' | null>('live_join', { p_code: code, p_name: name, p_team: team }),
-  answer: (code: string, n: number, pick: number) => call<boolean>('live_answer', { p_code: code, p_n: n, p_pick: pick }),
-  // Class games that aren't a quiz: the host's screen runs the game and shares what the phones should show.
+  // The host's screen runs the game and shares what the phones should show.
   open: (kind: string, title: string, teams: boolean, shared: unknown) => call<string>('live_open', { p_kind: kind, p_title: title, p_teams: teams, p_shared: shared }),
   share: (code: string, n: number, phase: 'lobby' | 'ask' | 'reveal' | 'done', shared: unknown) => call<null>('live_share', { p_code: code, p_n: n, p_phase: phase, p_shared: shared }),
   role: (code: string, seat: number, role: string | null) => call<null>('live_role', { p_code: code, p_seat: seat, p_role: role }),
@@ -59,7 +49,7 @@ export function useLive(code: string) {
         fails = 0; setLost(false);
         if (!s) { setGone(true); over = true; }
         else {
-          // Set once per question, so the clock doesn't twitch with every reply.
+          // Set once per step, so the clock doesn't twitch with every reply.
           if (s.opensIn != null && s.n !== seen.current) { seen.current = s.n; setOpensAt((sent + Date.now()) / 2 + s.opensIn); }
           setState(s); over = s.phase === 'done' || s.phase === 'removed';
         }

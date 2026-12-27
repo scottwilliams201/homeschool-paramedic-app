@@ -26,7 +26,7 @@ Set up a new Supabase project:
 2. Auth settings: keep "Confirm email" on, code length 6, both email templates as above, custom SMTP (Supabase's own mailer only sends a few emails an hour).
 3. Raise the auth email rate limit to at least 100 an hour before a whole class signs in at once.
 4. Put the project URL and public key in `app.json` and `dashboard/config.js`.
-5. Deploy both functions with their secrets, run `schedule.sql`, and point the RevenueCat webhook at `subscriptions`.
+5. Deploy both functions. Secrets: `SMTP_USER` and `SMTP_PASS` for idle-reminders, `REVENUECAT_WEBHOOK_SECRET` for subscriptions. Run `schedule.sql`, and point the RevenueCat webhook at `subscriptions`.
 6. For app store reviewers, add a user with a password in the Supabase dashboard and put that email on the free access list.
 
 EMT and Advanced EMT students get the items marked `track: refresher` once those are in the bank (`scripts/build-bank.js`
@@ -47,29 +47,46 @@ The instructor opens the second quiz for each group on the dashboard's Class qui
 evenly within each group and level, so one version being harder doesn't skew the result. The first try counts, and
 "Reset my progress" keeps quiz results.
 
+## Browser version
+
+`npm run build:web -- <folder>` builds the app for homeschoolparamedic.com/app/. Copy the result to `app/` in the website.
+It uses the same accounts. There is no way to pay in it, so students need to be on the free access list for full access.
+The question bank is part of the page's code, so anyone who can open the page could dig the questions out of it.
+
 ## Class games
 
-An instructor opens the app in a browser on a computer, picks Class game on the home screen, chooses any listed game and projects it.
-Students sign in on their phones and join with the six-digit code. The big screen shows the question; the phones are the answer pads.
-Teams are the three shifts, A, B and C; a shift's score is its players' average, so a small shift isn't at a disadvantage.
-Hosting is limited to the `instructors` table by `can_host()`. The database holds the answers and does the timing, and phones ask it
-for news about once a second, so 40 players make roughly 40 small requests a second. Class points don't go on the high score boards.
+An instructor opens the app in a browser on a computer, picks Class game on the home screen and projects it. Hosting is limited to the
+`instructors` table by `can_host()`. There are two kinds.
+
+**Nobody races anybody in class.** Scott chose this on 2026-12-27 to stay clear of patents on online quiz competitions. Before adding to
+class games, keep to these rules: shifts never compete, no points or ranking, and no clock, score or right-or-wrong mark on a phone during
+play. The timed games students play alone, and their high score boards, are separate. Boards stay one person at a time, never by shift or school.
 
 ### Run the Call
 
-A second kind of class game, in `src/calls/`. Each shift is a crew working its own copy of the same patient; with no teams, the class is one crew.
-Every phone gets a job (lead, airway, meds, monitor), information nobody else can see, and one decision per beat. People sharing a job vote.
-Decisions move the patient's condition, and the shift with the best patient wins. Crew size doesn't matter, because each job makes one decision.
-`engine.ts` holds the rules, `CallBoard.tsx` the big screen and `CallPad.tsx` the phone. Rooms and joining come from the class games above.
+In `src/calls/`. The whole class saves one patient. A shift works the first beat, gives B shift a spoken report, and so on; every shift
+works the last beat together. A different shift opens each call. Every phone on duty shows a job (lead, airway, meds, monitor), information
+nobody else can see, and one decision. People sharing a job vote. At a handoff the outgoing phones show only what their owner has to pass
+on, and the incoming phones say to listen. The answers are gone over on the big screen after the call, so they don't spoil a handoff.
+`engine.ts` holds the rules, `CallBoard.tsx` the big screen and `CallPad.tsx` the phone.
+
+Students sign in on their phones and join with the six-digit code. The database keeps the room in step (`live_*` in `supabase/schema.sql`),
+and phones ask it for news about once a second, so 40 players make roughly 40 small requests a second.
 
 Calls are in `assets/calls.json`, copied by `scripts/build-bank.js` from the question bank's `calls/` folder. Only calls Scott has approved are included,
 and the host's button stays hidden until there is at least one. Beats and choices are matched by position, so don't reorder a call while a class is playing.
+
+### Call it out
+
+`src/screens/CallItOut.tsx` puts questions from any game on the big screen, such as a rhythm running on the monitor. The class answers
+out loud and the instructor shows the answer. No phones, clock or score, and nothing is saved.
 
 ## Games
 
 Timed games on the home screen: ten questions, 20 seconds each. `src/games/engine.ts` holds the rules and says what a game needs,
 `src/screens/Game.tsx` plays any of them, and `src/games/index.ts` lists them. A new game is one file with its questions, a line in
-that list, and its name in `GAMES` in `dashboard/app.js`. Beat the Monitor uses every approved rhythm-strip question in the bank.
+that list, and its name in `GAMES` in `dashboard/app.js`. Beat the Monitor uses every approved rhythm-strip question in the bank. `src/Monitor.tsx` plays the strip's own points as a
+live monitor trace, six seconds across; the paper strip shows once the question is answered.
 
 `src/games/review.ts` makes a review game for each of the five areas at each level. It unlocks once a student has answered 60% of
 the area's questions (`FINISH_SHARE`) and opens from the topic list or the results screen. EMTs and Advanced EMTs get theirs once
