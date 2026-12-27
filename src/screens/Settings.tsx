@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as Application from 'expo-application';
 import { Screen, H1, H2, T, Btn, Card } from '../ui';
@@ -46,7 +46,7 @@ export function Settings({ upgrade, signIn }: { upgrade: () => void; signIn: () 
         <H2>Your plan</H2>
         <T mute>{freeAccess ? `Full access, free${group ? ` with ${group}` : ''}.` : pro ? 'Full access is active. Thank you!' : 'Free: the diagnostic test, one case study, and topic requests.'}</T>
         {!pro && <Btn title="See plans" onPress={upgrade} style={{ marginTop: 12 }} />}
-        {!freeAccess && <>
+        {!freeAccess && Platform.OS !== 'web' && <>
         <Btn kind="sec" title={busy ? 'Checking…' : 'Restore purchases'} disabled={busy} onPress={async () => say(await restore())} style={{ marginTop: 10 }} />
         <T small mute style={{ marginTop: 10 }}>Manage or cancel a subscription in your iPhone Settings, under your name, then Subscriptions.</T>
         </>}

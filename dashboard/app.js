@@ -21,6 +21,7 @@ const ago = t => {
   return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 30 ? `${d} days ago` : new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 };
 const day = (t, o) => new Date(t + (t.length === 10 ? 'T12:00' : '')).toLocaleDateString(undefined, o || { month: 'short', day: 'numeric' });
+const GAMES = { monitor: 'Beat the Monitor' };
 const level = l => l === 'AEMT' ? 'Advanced EMT' : l;
 const plan = s => s.paying ? (s.will_renew ? 'Paying' : 'Paying, cancelled') : s.free ? `Free: ${s.group}` : 'Not paying';
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
@@ -194,6 +195,9 @@ function student() {
     card('Topic by topic', 'Share of answers that were correct, weakest first', m.topics.length ? bars(m.topics.map(t => ({ name: t.topic, value: t.correct / t.answers, note: plural(t.answers, 'answer') }))) : h('p', { class: 'mute' }, 'No answers yet.')),
     m.weeks.length > 0 && card('Week by week', null, table(['Week of', h('th', { class: 'n' }, 'Answered'), h('th', { class: 'n' }, 'Correct')], m.weeks.map(w => h('tr', {}, h('td', {}, day(w.week)), num(w.answers), num(pct(w.correct, w.answers)))))),
     m.cases.length > 0 && card('Case studies', null, table(['Case', 'When', h('th', { class: 'n' }, 'Score')], m.cases.map(c => h('tr', {}, h('td', {}, c.title), h('td', { class: 'nw' }, ago(c.done_at)), num(Math.round(c.score * 100) + '%'))))),
+    m.games?.length > 0 && card('Games', null, table(['Game', 'Last played', h('th', { class: 'n' }, 'Rounds'), h('th', { class: 'n' }, 'Best score')], m.games.map(g =>
+      h('tr', {}, h('td', {}, GAMES[g.game] || g.game), h('td', { class: 'nw' }, ago(g.last)), num(g.rounds), num(g.best.toLocaleString())))),
+      h('button', { class: 'btn link', onclick: () => confirm(`Take ${x.name || x.email} off the high score board? This erases their game scores.`) && act(() => call('admin_clear_scores', { sid: x.id }).then(() => { open = null; })) }, 'Remove from high scores')),
     notes.length > 0 && card('Requests and notes', null, notes.map(n => h('div', { class: 'msg' }, h('b', {}, n.subject || 'Feedback'), n.body && h('p', {}, n.body))))];
 }
 

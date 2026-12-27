@@ -23,3 +23,6 @@ select cron.schedule('idle-reminders', '0 16 * * *', $$
     url := 'https://PROJECT_REF.supabase.co/functions/v1/idle-reminders',
     headers := jsonb_build_object('x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')))
 $$);
+
+-- Class games are kept for a day at most.
+select cron.schedule('clear-class-games', '30 9 * * *', $$ delete from public.live_games where created_at < now() - interval '1 day' $$);
